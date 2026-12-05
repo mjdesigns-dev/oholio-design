@@ -152,7 +152,9 @@ The shape stays a shape: change its color, size or corners and the effects follo
 With the **Text** tool (T), click anywhere to add text, or click any text that's already there to edit it.
 
 Select text and the panel on the right has two tabs:
-- **Design**: the words, font, weight, size, alignment, color, letter spacing and line height, and **Create outlines** at the end.
+- **Design**: the words, font, weight, size, alignment, color, **Lists**, letter spacing and line height, and **Create outlines** at the end.
+
+**Lists while typing**: start a line with `- ` or `* ` for bullets, `1. ` `a. ` `i. ` (or `1) ` `A. ` `I. `) for numbers, letters and roman numerals. Enter carries the list on, Enter on an empty item ends it, Tab and Shift+Tab change the level, Backspace at the start of an item makes it plain text again.
 - **Effects**: **Style** (shadow, lift, outline, hollow, splice, echo, glitch, neon, background), **Shape** and **Text on a path**.
 
 **Shape** has *Curve* plus Illustrator-style warps: **Arc, Arc Lower, Arc Upper, Arch, Bulge, Shell Lower, Shell Upper, Flag, Wave, Fish, Rise, Fisheye, Inflate, Squeeze** and **Twist**, each with **Bend**, **Horizontal distortion** and **Vertical distortion**. Warped text stays editable. Warps use the font's real letter shapes, so they work with Oholio Design's fonts, Satoshi and the fonts installed on your Mac.
@@ -190,6 +192,13 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.13.2
+
+- **Lists as you type**, like Word and Canva. While typing in a text box, start a line with **-** or **\*** and a space for bullets, **1.** or **1)** for numbers, **a.** or **A.** for letters, **i.** or **I.** for roman numerals (also **--** for dashes, **>** for arrows, **[]** for checkmarks). **Enter** starts the next item; **Enter** on an empty item ends the list (or steps an indented item back out). **Tab** and **Shift+Tab** move an item in and out a level.
+- **Each line is its own**: a heading, a numbered list and a bulleted list can share one text box. Typing **3.** starts that list at 3.
+- **Backspace** at the start of an item turns it back into plain text. **⌘Z** straight after a line turns into a list brings back what you typed.
+- The list buttons, **Style** and **Start at** in the Text panel work on the line you're typing in (or the whole box when it's just selected), and they follow the cursor from line to line.
+
 ## What's new in v0.13.1
 
 - **Windows version**: Oholio Design installs on Windows 10 and 11 from the same download page, and updates itself there too.
@@ -201,7 +210,7 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Designs in iCloud Drive**: designs, templates and uploads move together to **iCloud Drive › Oholio Designs** (one click the first time, or profile picture › **Design storage…**).
 - **Uploads in every design**: every picture you upload is kept in **Uploads** for all your designs, newest first, with search, **Load more**, and right-click to remove one. The same picture uploaded twice is kept once.
 - **Text boxes like Canva**: the round corners make the letters bigger or smaller with the box; the bars on the sides make the box wider or narrower while the letters keep their size and the lines wrap. **Text box › Fit to text** goes back to a box as wide as its text.
-- **Lists**: bullets (round, hollow, square, dash, check, arrow), numbers (1. and 1)), roman numerals (I. and i.) and letters (A. and a.), with **Start at** for numbered lists. Tab moves a line in a level and Shift+Tab back (levels change the marker: • ◦ ▪, 1. a. i.); Enter keeps the level. ⇧⌘8 and ⇧⌘7 turn bullets and numbers on and off.
+- **Lists**: bullets (round, hollow, square, dash, check, arrow), numbers (1. and 1)), roman numerals (I. and i.) and letters (A. and a.), with **Start at** for numbered lists. Tab moves a line in a level and Shift+Tab back (levels change the marker: • ◦ ▪, 1. a. i.); Enter keeps the level. ⇧⌘8 and ⇧⌘7 turn bullets and numbers on and off. (Since v0.13.2 lists also start as you type; see above.)
 - **Formatting**: **Bold** (⌘B), *Italic* (⌘I), Underline (⌘U), Strikethrough (⇧⌘X), Uppercase, and **Justify** alongside left, center and right.
 - **Typing on the canvas**: straight text is edited right where it is, with a cursor where you click, drag to select, double-click for a word and triple-click for a line. Clicking text that's already selected starts editing it. Curved, warped and path text still use the floating box.
 - **Load more** replaces *See all*: at the bottom of Your designs on Home, and under each category in Elements.

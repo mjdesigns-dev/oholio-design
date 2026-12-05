@@ -47,7 +47,16 @@ function initTools() {
     textKeyDown(e);
   });
   for (const ev of ['select', 'selectionchange', 'keyup', 'focus']) ta.addEventListener(ev, () => { if (App.editingTextId && TextEd.canvas) textEditSync(getLayer(App.editingTextId)); });
-  ta.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ta) commitTextEdit(); }, 0));
+  // typing ends when the hidden box loses focus, except to the list controls in the Text panel (their dropdown
+  // and slider need focus); then it ends when those lose it to anything but the text
+  const keeps = (n) => !!n?.closest?.('.keeps-typing');
+  const endUnlessBack = () => setTimeout(() => {
+    const a = document.activeElement;
+    if (!App.editingTextId || a === ta) return;
+    if (keeps(a)) { a.addEventListener('blur', endUnlessBack, { once: true }); return; }
+    commitTextEdit();
+  }, 0);
+  ta.addEventListener('blur', endUnlessBack);
 }
 
 function setTool(t) {
@@ -835,6 +844,8 @@ function startTextEdit(L, selectAll, at = null) {
   if (!L || L.type !== 'text' || L.locked) return;
   App.editingTextId = L.id;
   Drag.textBefore = L.text;
+  // a box-wide list from an older version becomes a list code on each line, so lines can differ
+  if (L.list && L.list !== 'none' && textCanvasEdit(L)) { unboxList(L); remeasureText(L); }
   const ta = $('#textEditor');
   ta.value = L.text;
   ta.hidden = false;
@@ -856,6 +867,9 @@ function textEditSync(L, relayout = false) {
   const ta = $('#textEditor');
   const para = TextEd.canvas ? (L.text.slice(0, ta.selectionStart).match(/\n/g) || []).length : -1;
   if (para !== (L._editPara ?? -1) || relayout) { L._editPara = para; remeasureText(L); }
+  // the Lists buttons show the lines with the cursor, so they follow it from line to line
+  const span = para + ':' + (TextEd.canvas ? (L.text.slice(0, ta.selectionEnd).match(/\n/g) || []).length : -1);
+  if (span !== TextEd.span) { TextEd.span = span; UI.syncProps?.(); }
   positionTextEditor();
   TextEd.blink = true;
   requestRender();
@@ -914,7 +928,7 @@ function commitTextEdit() {
 /* the line showing text index i (an index between two lines belongs to the line before) */
 function textLineAt(lay, i) {
   let k = 0;
-  lay.lines.forEach((ln, n) => { const rawStart = ln.first ? ln.start - ln.level : ln.start; if (rawStart <= i) k = n; });
+  lay.lines.forEach((ln, n) => { const rawStart = ln.first ? ln.start - (ln.prefix ?? ln.level) : ln.start; if (rawStart <= i) k = n; });
   return k;
 }
 function textAdvance(L, t) {
@@ -996,14 +1010,18 @@ function textKeyDown(e) {
   if (!L) return;
   const mod = e.metaKey || e.ctrlKey;
   const after = () => setTimeout(() => { textEditSync(getLayer(App.editingTextId)); }, 0);
+  // ⌘Z straight after a line became a list item brings back what was typed, with the cursor after it
+  const undoAuto = TextEd.autoList && mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z';
+  if (!['Control', 'Meta', 'Shift', 'Alt'].includes(e.key)) TextEd.autoList = false;
+  if (undoAuto) { setTimeout(() => { ta.setSelectionRange(ta.selectionEnd, ta.selectionEnd); textEditSync(getLayer(App.editingTextId), true); UI.refreshProps?.(true); }, 0); return; }
   // style shortcuts work for both kinds of editing
   if (mod && !e.altKey) {
     const k = e.key.toLowerCase();
     if (k === 'b' && !e.shiftKey) { e.preventDefault(); toggleTextBold(L); return; }
     if (k === 'i' && !e.shiftKey) { e.preventDefault(); setTextStyle(L, 'italic', !L.italic, 'Italic'); return; }
     if (k === 'u' && !e.shiftKey) { e.preventDefault(); setTextStyle(L, 'underline', !L.underline, 'Underline'); return; }
-    if (e.shiftKey && (e.code === 'Digit8' || k === '*')) { e.preventDefault(); setTextStyle(L, 'list', L.list && BULLET_LISTS.has(L.list) ? 'none' : 'disc', 'Bullets'); return; }
-    if (e.shiftKey && (e.code === 'Digit7' || k === '&')) { e.preventDefault(); setTextStyle(L, 'list', L.list && !BULLET_LISTS.has(L.list) && L.list !== 'none' ? 'none' : 'decimal', 'Numbering'); return; }
+    if (e.shiftKey && (e.code === 'Digit8' || k === '*')) { e.preventDefault(); applyListStyle(L, listStateOf(L) === 'bullets' ? 'none' : 'disc'); return; }
+    if (e.shiftKey && (e.code === 'Digit7' || k === '&')) { e.preventDefault(); applyListStyle(L, listStateOf(L) === 'numbers' ? 'none' : 'decimal'); return; }
     if (e.shiftKey && k === 'x') { e.preventDefault(); setTextStyle(L, 'strike', !L.strike, 'Strikethrough'); return; }
   }
   if (!TextEd.canvas) return;
@@ -1037,23 +1055,182 @@ function textKeyDown(e) {
     return;
   }
   if (e.key === 'Tab') { e.preventDefault(); indentParagraphs(L, e.shiftKey ? -1 : 1); return; }
-  if (e.key === 'Backspace' && s0 === s1) {
-    // at the start of an indented line, Backspace steps it back a level first
-    const ps = L.text.lastIndexOf('\n', s0 - 1) + 1;
-    let tabs = 0; while (L.text[ps + tabs] === '\t') tabs++;
-    if (tabs && s0 === ps + tabs) { e.preventDefault(); indentParagraphs(L, -1); return; }
+  const t = L.text;
+  const ps = t.lastIndexOf('\n', s0 - 1) + 1;
+  let pe = t.indexOf('\n', s0); if (pe < 0) pe = t.length;
+  const para = t.slice(ps, pe), parts = paraParts(para), pre = parts.prefix, style = parts.style;
+  const atStart = s0 === s1 && s0 === ps + pre;
+  // type "1." "-" "*" "a." "i." … then a space at the start of a line: it becomes a list item, like Word and Canva
+  if (e.key === ' ' && !mod && !e.altKey && s0 === s1 && !style) {
+    const typed = t.slice(ps + pre, s0);
+    const auto = autoListFor(typed);
+    if (auto) {
+      e.preventDefault();
+      // the space goes in first as typed, so ⌘Z right after brings back "1. " as plain text, like Word
+      document.execCommand('insertText', false, ' ');
+      ta.setSelectionRange(ps + pre, s0 + 1);
+      const code = listCode(auto.style) + (BULLET_LISTS.has(auto.style) ? '' : listStartCode(auto.start));
+      document.execCommand('insertText', false, code);
+      ta.setSelectionRange(ps + pre + code.length, ps + pre + code.length);
+      TextEd.autoList = true;
+      L.text = ta.value;
+      textEditSync(L, true);
+      UI.refreshProps?.(true);
+      return;
+    }
   }
-  if (e.key === 'Enter' && !e.shiftKey && !mod && s0 === s1 && listOn(L)) {
-    // Enter on an empty list item that's indented moves it back a level instead of adding a line
-    const ps = L.text.lastIndexOf('\n', s0 - 1) + 1;
-    let pe = L.text.indexOf('\n', s0); if (pe < 0) pe = L.text.length;
-    const line = L.text.slice(ps, pe);
-    if (/^\t+$/.test(line)) { e.preventDefault(); indentParagraphs(L, -1); return; }
-    // a new item starts at the same level
-    const lead = (line.match(/^\t*/) || [''])[0];
-    if (lead) { e.preventDefault(); document.execCommand('insertText', false, '\n' + lead); return; }
+  if (e.key === 'Backspace' && atStart && pre) {
+    // at the start of a list item, Backspace turns it back into plain text; then it steps an indent back
+    e.preventDefault();
+    if (style) { ta.setSelectionRange(ps + parts.tabs, ps + pre); document.execCommand('delete'); ta.setSelectionRange(ps + parts.tabs, ps + parts.tabs); L.text = ta.value; textEditSync(L, true); UI.refreshProps?.(true); }
+    else indentParagraphs(L, -1);
+    return;
+  }
+  if (e.key === 'Delete' && s0 === s1 && t[s0] === '\n') {
+    // joining the next line on: its hidden indent and list code go, not into the middle of this line
+    const next = t.slice(s0 + 1, (t.indexOf('\n', s0 + 1) + 1 || t.length + 1) - 1);
+    const np = paraPrefix(next);
+    if (np) { e.preventDefault(); ta.setSelectionRange(s0, s0 + 1 + np); document.execCommand('delete'); ta.setSelectionRange(s0, s0); L.text = ta.value; textEditSync(L, true); return; }
+  }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey && !e.altKey && s0 === s1) {
+    // step over the hidden start of a line in one press
+    if (e.key === 'ArrowLeft' && atStart && ps > 0) { e.preventDefault(); moveTo(ps - 1, false); return; }
+    if (e.key === 'ArrowRight' && s0 === pe && pe < t.length) { e.preventDefault(); const np = paraPrefix(t.slice(pe + 1)); moveTo(pe + 1 + np, false); return; }
+  }
+  if (e.key === 'Enter' && !e.shiftKey && !mod && pre && s0 >= ps + pre && s1 <= pe) {
+    const body = para.slice(pre);
+    if (!body.trim() && s0 === s1) {
+      // Enter on an empty item: an indented one steps back a level, otherwise the list ends here
+      e.preventDefault();
+      if (para.startsWith('\t')) indentParagraphs(L, -1);
+      else if (style) { ta.setSelectionRange(ps + parts.tabs, ps + pre); document.execCommand('delete'); ta.setSelectionRange(ps + parts.tabs, ps + parts.tabs); L.text = ta.value; textEditSync(L, true); UI.refreshProps?.(true); }
+      return;
+    }
+    // the next item starts with the same marker at the same level (and carries on counting)
+    e.preventDefault();
+    const next = '\n' + para.slice(0, parts.tabs + (style ? 1 : 0));
+    document.execCommand('insertText', false, next);
+    ta.setSelectionRange(s0 + next.length, s0 + next.length);
+    return;
   }
   after();
+}
+/* what you typed before the space, as a list style: "-" "*" "•" bullets, "1." "1)" numbers, "a." letters, "i." roman */
+function autoListFor(typed) {
+  if (/^[-*•+]$/.test(typed)) return { style: 'disc' };
+  if (typed === '–' || typed === '—' || typed === '--') return { style: 'dash' };
+  if (typed === '>' || typed === '->' || typed === '→') return { style: 'arrow' };
+  if (typed === '[]' || typed === '[ ]' || typed === '✓' || typed === '✔') return { style: 'check' };
+  if (typed === 'o' || typed === '◦') return null;
+  let m;
+  if ((m = typed.match(/^(\d{1,4})([.)])$/))) return { style: m[2] === ')' ? 'decimal-paren' : 'decimal', start: +m[1] };
+  const roman = (r) => { const v = { i: 1, v: 5, x: 10, l: 50, c: 100 }; let n = 0; const a = r.toLowerCase(); for (let k = 0; k < a.length; k++) { const x = v[a[k]], y = v[a[k + 1]] || 0; n += x < y ? -x : x; } return n; };
+  if ((m = typed.match(/^(i|[ivx]{2,})\.$/))) return { style: 'lower-roman', start: roman(m[1]) };
+  if ((m = typed.match(/^(I|[IVX]{2,})\.$/))) return { style: 'upper-roman', start: roman(m[1]) };
+  if ((m = typed.match(/^([a-z])[.)]$/))) return { style: 'lower-alpha', start: m[1].charCodeAt(0) - 96 };
+  if ((m = typed.match(/^([A-Z])[.)]$/))) return { style: 'upper-alpha', start: m[1].charCodeAt(0) - 64 };
+  return null;
+}
+/* an older box-wide list turned into list codes on each line (its Start at goes on the first numbered item) */
+function convertBoxList(L) {
+  if (!L.list || L.list === 'none') return L.text;
+  let first = (L.listStart || 1) > 1 && !BULLET_LISTS.has(L.list);
+  return L.text.split('\n').map((p) => {
+    if (paraListStyle(p) || !p.replace(/^\t*/, '').trim()) return p;
+    let q = setParaList(p, L.list);
+    if (first && !p.startsWith('\t')) { q = setParaStart(q, L.listStart); first = false; }
+    return q;
+  }).join('\n');
+}
+function unboxList(L) { L.text = convertBoxList(L); L.list = 'none'; L.listStart = 1; }
+/* which kind of list the lines being worked on are: 'bullets', 'numbers', 'none' or 'mixed' */
+function listStateOf(L) {
+  const paras = listTargetParas(L).paras;
+  const kinds = new Set(paras.filter((p) => p.replace(/^\t*/, '').trim() || paras.length === 1).map((p) => { const st = paraListStyle(p) || (L.list && L.list !== 'none' ? L.list : null); return !st ? 'none' : BULLET_LISTS.has(st) ? 'bullets' : 'numbers'; }));
+  return kinds.size === 1 ? [...kinds][0] : kinds.size ? 'mixed' : 'none';
+}
+function listTargetParas(L) {
+  const t = L.text;
+  if (App.editingTextId === L.id && TextEd.canvas) {
+    const ta = $('#textEditor');
+    const a = ta.selectionStart, b = ta.selectionEnd;
+    const ps = t.lastIndexOf('\n', a - 1) + 1;
+    let pe = t.indexOf('\n', Math.max(a, b - (b > a && t[b - 1] === '\n' ? 1 : 0))); if (pe < 0) pe = t.length;
+    return { ps, pe, paras: t.slice(ps, pe).split('\n') };
+  }
+  return { ps: 0, pe: t.length, paras: t.split('\n') };
+}
+/* set the list style of the lines with the cursor (while typing) or of every line */
+function applyListStyle(L, style) {
+  if (L.list && L.list !== 'none') unboxList(L);
+  const { ps, pe, paras } = listTargetParas(L);
+  const all = paras.length > 1;
+  // across several lines, only the first keeps a start number, so the new list counts straight through
+  let first = true;
+  const out = paras.map((p) => {
+    if (all && !p.replace(/^[\t\uFE00-\uFE0F]*/, '').trim()) return p;
+    const q = setParaList(p, style);
+    if (first) { first = false; return q; }
+    return setParaStart(q, 0);
+  }).join('\n');
+  const editing = App.editingTextId === L.id && TextEd.canvas;
+  if (editing) {
+    const ta = $('#textEditor');
+    const a = ta.selectionStart, b = ta.selectionEnd, before = L.text.length;
+    if (ta.value !== L.text) ta.value = L.text;
+    ta.focus();         // the change goes in through the text box, so ⌘Z undoes it while typing
+    ta.setSelectionRange(ps, pe);
+    document.execCommand('insertText', false, out);
+    const d = ta.value.length - before;
+    L.text = ta.value;
+    ta.setSelectionRange(Math.max(ps, a + (a > ps ? d : 0)), Math.max(ps, b + d));
+    textEditSync(L, true);
+  } else {
+    L.text = L.text.slice(0, ps) + out + L.text.slice(pe);
+    remeasureText(L);
+    commit(style === 'none' ? 'Remove list' : 'List');
+  }
+  UI.refreshProps?.(true);
+  requestRender();
+}
+/* "Start at": the first item of the numbered list with the cursor (or the box's first numbered list) */
+function listRunHead(L) {
+  const paras = L.text.split('\n');
+  const { ps } = listTargetParas(L);
+  let k = (L.text.slice(0, ps).match(/\n/g) || []).length;
+  const numbered = (p) => { const st = paraListStyle(p); return st && !BULLET_LISTS.has(st); };
+  if (!(App.editingTextId === L.id && TextEd.canvas) || !numbered(paras[k])) k = paras.findIndex(numbered);
+  if (k < 0) return -1;
+  const lvl = paraParts(paras[k]).tabs;
+  // back up to where this list starts at its level
+  while (k > 0 && !(paraParts(paras[k]).start > 1 && paraParts(paras[k]).tabs === lvl)) {
+    const q = paraParts(paras[k - 1]);
+    if (!q.style || q.tabs < lvl) break;
+    if (q.tabs === lvl && BULLET_LISTS.has(q.style)) break;
+    k--;
+    if (q.tabs === lvl && q.start > 1) break;
+  }
+  while (paraParts(paras[k]).tabs > lvl) k++;
+  return k;
+}
+function listStartOf(L) {
+  const k = listRunHead(L);
+  if (k < 0) return Math.max(1, L.listStart || 1);
+  return paraParts(L.text.split('\n')[k]).start || (paraParts(L.text.split('\n')[k]).tabs ? 1 : Math.max(1, L.listStart || 1));
+}
+function setListStart(L, n) {
+  if (L.list && L.list !== 'none') { L.listStart = Math.max(1, Math.round(n)); remeasureText(L); return; }
+  const k = listRunHead(L);
+  if (k < 0) return;
+  const paras = L.text.split('\n');
+  paras[k] = setParaStart(paras[k], n);
+  const editing = App.editingTextId === L.id && TextEd.canvas;
+  const ta = $('#textEditor');
+  const a = editing ? ta.selectionStart : 0, b = editing ? ta.selectionEnd : 0, before = L.text.length;
+  const at = paras.slice(0, k).join('\n').length + (k ? 1 : 0);
+  L.text = paras.join('\n');
+  if (editing) { const d = L.text.length - before; ta.value = L.text; ta.setSelectionRange(a > at ? a + d : a, b > at ? b + d : b); textEditSync(L, true); }
+  else remeasureText(L);
 }
 /* Tab / Shift+Tab: move the paragraphs in the selection in or out one level (kept as tabs at their start) */
 function indentParagraphs(L, dir) {
@@ -1111,7 +1288,7 @@ function drawTextEditOverlay(ctx, accent) {
     ctx.fillStyle = rgba(accent, 0.3);
     lay.lines.forEach((ln, k) => {
       const next = lay.lines[k + 1];
-      const lo = Math.max(a, ln.first ? ln.start - ln.level : ln.start), hi = Math.min(b, next ? (next.first ? next.start - next.level : next.start) : L.text.length);
+      const lo = Math.max(a, ln.first ? ln.start - (ln.prefix ?? ln.level) : ln.start), hi = Math.min(b, next ? (next.first ? next.start - (next.prefix ?? next.level) : next.start) : L.text.length);
       if (lo > hi || (lo === hi && !(a <= lo && b > lo))) return;
       let x0 = textCaretX(L, ln, lo), x1 = textCaretX(L, ln, hi);
       if (b > ln.end && next) x1 = Math.max(x1, textCaretX(L, ln, ln.end) + L.size * 0.25);   // the line break is selected too

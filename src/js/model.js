@@ -144,7 +144,7 @@ function makeTextLayer(props = {}) {
   ensureFontLoaded(L.font, L.weight, L.italic);
   return L;
 }
-function textLayerName(L) { const t = (L.text || '').replace(/\s+/g, ' ').trim(); return t ? (t.length > 24 ? t.slice(0, 24) + '…' : t) : 'Text'; }
+function textLayerName(L) { const t = stripListCodes(L.text).replace(/\s+/g, ' ').trim(); return t ? (t.length > 24 ? t.slice(0, 24) + '…' : t) : 'Text'; }
 const SHAPE_KINDS = [['rect', 'Rectangle'], ['ellipse', 'Ellipse'], ['triangle', 'Triangle'], ['star', 'Star'], ['polygon', 'Polygon'], ['arrow', 'Arrow'], ['line', 'Line']];
 function makeShapeLayer(kind = 'rect', props = {}) {
   const L = baseLayer('shape', (SHAPE_KINDS.find((k) => k[0] === kind) || ['', 'Shape'])[1]);
@@ -259,7 +259,7 @@ function measureTextLayer(L) {
   };
   const onPath = textOnPath(L) && typeof pathTextPlace === 'function';
   if (onPath || Math.abs(L.curve) >= 1) {
-    const chars = Array.from(str.replace(/\n+/g, ' '));
+    const chars = Array.from(stripListCodes(str).replace(/\t/g, '').replace(/\n+/g, ' '));
     const advs = chars.map((ch, i) => ctx.measureText(ch).width + (i < chars.length - 1 ? ls : 0));
     const T = Math.max(1, advs.reduce((a, b) => a + b, 0));
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -309,6 +309,35 @@ const LIST_STYLES = [
   ['decimal', '1.  Numbers'], ['decimal-paren', '1)  Numbers'], ['upper-roman', 'I.  Roman numerals'], ['lower-roman', 'i.  Small roman numerals'], ['upper-alpha', 'A.  Letters'], ['lower-alpha', 'a.  Small letters'],
 ];
 const BULLET_LISTS = new Set(['disc', 'circle', 'square', 'dash', 'check', 'arrow']);
+/* Each list item carries an invisible code right after its tabs: one of the variation selectors U+FE00–FE0B,
+   which draw nothing anywhere. So the list type travels with the text (undo, copy and paste, Enter all keep it).
+   A numbered item that starts a list from another number ("3. ") has that number after its code, written in
+   base 4 with U+FE0C–FE0F, which are just as invisible. */
+const LIST_CODES = ['disc', 'circle', 'square', 'dash', 'check', 'arrow', 'decimal', 'decimal-paren', 'upper-roman', 'lower-roman', 'upper-alpha', 'lower-alpha'];
+const listCode = (style) => (LIST_CODES.includes(style) ? String.fromCharCode(0xfe00 + LIST_CODES.indexOf(style)) : '');
+function listCodeStyle(ch) { const n = ch ? ch.charCodeAt(0) - 0xfe00 : -1; return n >= 0 && n < LIST_CODES.length ? LIST_CODES[n] : null; }
+const LIST_CODE_RE = /[\uFE00-\uFE0F]/;
+const isStartDigit = (c) => c >= 0xfe0c && c <= 0xfe0f;
+function listStartCode(n) { n = Math.min(3999, Math.round(+n || 0)); if (n <= 1) return ''; let s = ''; while (n > 0) { s = String.fromCharCode(0xfe0c + (n % 4)) + s; n = Math.floor(n / 4); } return s; }
+/* the parts of a paragraph's hidden start: tabs (its level), then the list code, then the start number */
+function paraParts(p) {
+  let tabs = 0; while (tabs < 6 && p[tabs] === '\t') tabs++;
+  const style = listCodeStyle(p[tabs]);
+  let end = tabs + (style ? 1 : 0), start = 0;
+  if (style) while (end < p.length && isStartDigit(p.charCodeAt(end))) { start = start * 4 + p.charCodeAt(end) - 0xfe0c; end++; }
+  return { tabs, style, start, prefix: end };
+}
+function paraPrefix(p) { return paraParts(p).prefix; }
+function paraListStyle(p) { return paraParts(p).style; }
+/* give a paragraph a list style (or none), keeping its level, and its start number if it stays numbered */
+function setParaList(p, style) {
+  const q = paraParts(p);
+  const keep = style && !BULLET_LISTS.has(style) && q.start > 1 ? listStartCode(q.start) : '';
+  return p.slice(0, q.tabs) + listCode(style) + (listCode(style) ? keep : '') + p.slice(q.prefix);
+}
+/* the number a numbered item restarts from (0 when it just carries on) */
+function setParaStart(p, n) { const q = paraParts(p); if (!q.style) return p; return p.slice(0, q.tabs + 1) + listStartCode(n) + p.slice(q.prefix); }
+const stripListCodes = (t) => String(t || '').replace(/[\uFE00-\uFE0F]/g, '');
 const listOn = (L) => !!L.list && L.list !== 'none';
 /* nested levels change the marker, like a word processor: • ◦ ▪ for bullets, 1. a. i. for numbers */
 function listStyleAt(base, level) {
@@ -372,35 +401,40 @@ function layoutTextLines(L, lay, ctx, str, measure, ls) {
   const fixed = L.boxW > 0 ? Math.max(s * 0.6, L.boxW) : 0;
   const align = L.align || 'center';
   const inline = align === 'center' || align === 'right';
-  const list = listOn(L) ? L.list : null;
+  const boxList = listOn(L) ? L.list : null;       // older designs: one list style for the whole box
   const step = s * 1.5, gap = s * 0.42;
   const adv = (t) => { ctx.letterSpacing = ls + 'px'; const w = ctx.measureText(t).width; ctx.letterSpacing = '0px'; return w; };
   const markerW = (m) => (m.kind === 'shape' ? s * (BULLET_W[m.shape] || 0.32) : (ctx.letterSpacing = '0px', ctx.measureText(m.text).width));
   // paragraphs, their levels and markers
   const paras = [];
   let at = 0;
-  const counters = [];
+  const counters = [], counted = [];
   str.split('\n').forEach((p, pi) => {
-    let level = 0;
-    while (level < 6 && p[level] === '\t') level++;
-    const start = at + level, body = p.slice(level);
+    // tabs, then a hidden code that makes this paragraph a list item (see paraParts)
+    const { tabs: level, style: code, start: startAt, prefix } = paraParts(p);
+    const start = at + prefix, body = p.slice(prefix);
     const editing = L._editPara === pi;
+    const base = code || (boxList && (body.trim() || editing) ? boxList : null);
     let marker = null;
-    if (list && (body.trim() || editing)) {
-      const style = listStyleAt(list, level);
-      counters.length = level + 1;
-      counters[level] = (counters[level] || (level === 0 ? Math.max(1, +L.listStart || 1) : 1) - 1) + 1;
-      marker = BULLET_LISTS.has(style) ? { kind: 'shape', shape: style } : { kind: 'text', text: listMarkerText(style, counters[level]) };
+    if (base) {
+      const style = listStyleAt(base, level);
+      const numbered = !BULLET_LISTS.has(style);
+      counters.length = level + 1; counted.length = level + 1;
+      if (counted[level] !== style) counters[level] = 0;     // a different kind of list starts its own count
+      counted[level] = style;
+      if (numbered) counters[level] = startAt > 1 ? startAt : (counters[level] || (level === 0 ? Math.max(1, +L.listStart || 1) : 1) - 1) + 1;
+      else counters[level] = 0;
+      marker = !numbered ? { kind: 'shape', shape: style } : { kind: 'text', text: listMarkerText(style, counters[level]) };
       if (marker.kind === 'text' && L.upper) marker.text = marker.text.toUpperCase();
       marker.w = markerW(marker);
-    }
-    paras.push({ i: pi, level, start, body, marker });
+    } else { counters.length = level; counted.length = level; }   // a plain paragraph ends the numbering at its level
+    paras.push({ i: pi, level, start, prefix, body, marker, list: !!base });
     at += p.length + 1;
   });
-  // the gutter that holds the markers, wide enough for the widest one at each level
+  // the gutter that holds the markers, wide enough for the widest one at each level; plain paragraphs aren't indented
   const gutter = [];
-  if (list && !inline) for (const p of paras) { const w = p.marker ? p.marker.w + gap : s * 0.8 + gap; gutter[p.level] = Math.max(gutter[p.level] || 0, w); }
-  const indentOf = (p) => p.level * step + (list && !inline ? (gutter[p.level] || s * 0.8 + gap) : 0);
+  if (!inline) for (const p of paras) if (p.list) { const w = p.marker ? p.marker.w + gap : s * 0.8 + gap; gutter[p.level] = Math.max(gutter[p.level] || 0, w); }
+  const indentOf = (p) => p.level * step + (p.list && !inline ? (gutter[p.level] || s * 0.8 + gap) : 0);
   // break each paragraph into lines
   const lines = [];
   for (const p of paras) {
@@ -410,7 +444,7 @@ function layoutTextLines(L, lay, ctx, str, measure, ls) {
     const text = p.body;
     const push = (a, b, first, last) => {
       const t = text.slice(a, b).replace(/\s+$/, '');
-      lines.push({ text: t, start: p.start + a, end: p.start + a + t.length, para: p.i, level: p.level, first, last, left, marker: first ? p.marker : null, width: measure(t) });
+      lines.push({ text: t, start: p.start + a, end: p.start + a + t.length, para: p.i, level: p.level, prefix: p.prefix, first, last, left, marker: first ? p.marker : null, width: measure(t) });
     };
     if (!fixed || !text) { push(0, text.length, true, true); continue; }
     // greedy word wrap; a word wider than the box breaks between letters

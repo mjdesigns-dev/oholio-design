@@ -11,6 +11,8 @@ function buildTextProps(box, L) {
     tabs.append(el('button', { class: 'ptab' + (UI.textTab === id ? ' on' : ''), role: 'tab', 'aria-selected': String(UI.textTab === id), onclick: () => { UI.textTab = id; store.set('textTab', id); UI.refreshProps(true); $('#props').scrollTop = 0; }, html: icon(ic, 16) + `<span>${label}</span>` }));
   }
   box.append(el('div', { class: 'ptabs-wrap' }, tabs));
+  // while typing, the panel's buttons work on the text without ending the typing (like Canva's toolbar)
+  box.addEventListener('mousedown', (e) => { if (App.editingTextId === L.id && e.target.closest('button')) e.preventDefault(); });
   if (UI.textTab === 'effects') buildTextEffects(box, L);
   else buildTextDesign(box, L);
 }
@@ -65,15 +67,19 @@ function buildTextDesign(box, L) {
 /* Lists: bullets, numbers, roman numerals and letters, with levels (Tab / Shift+Tab while typing) */
 function buildTextLists(box, L) {
   if (!textBoxResizable(L)) return;
-  const quick = segmented({ options: [['none', 'No list', 'tAlignL'], ['disc', `Bullets (⇧${MOD}8)`, 'listBullet'], ['decimal', `Numbers (⇧${MOD}7)`, 'listNum']], get: () => (!L.list || L.list === 'none' ? 'none' : BULLET_LISTS.has(L.list) ? 'disc' : 'decimal'), set: (v) => { L.list = v; remeasureText(L); if (App.editingTextId === L.id) textEditSync(L, true); }, iconOnly: true, commitLabel: 'List', cls: 'list-quick' });
-  const styleSel = selectField({ label: 'Style', options: LIST_STYLES, get: () => L.list || 'none', set: (v) => { L.list = v; remeasureText(L); if (App.editingTextId === L.id) textEditSync(L, true); UI.refreshProps(true); }, commitLabel: 'List style' });
+  const quick = segmented({ options: [['none', 'No list', 'tAlignL'], ['bullets', `Bullets (⇧${MOD}8)`, 'listBullet'], ['numbers', `Numbers (⇧${MOD}7)`, 'listNum']], get: () => listStateOf(L), set: (v) => applyListStyle(L, v === 'bullets' ? 'disc' : v === 'numbers' ? 'decimal' : 'none'), iconOnly: true, commitLabel: null, cls: 'list-quick' });
+  const cur = () => { const ps = listTargetParas(L).paras; const st = ps.map((p) => paraListStyle(p) || (L.list && L.list !== 'none' ? L.list : 'none')).find((x) => x !== 'none'); return st || 'none'; };
+  const styleSel = selectField({ label: 'Style', options: LIST_STYLES, get: cur, set: (v) => applyListStyle(L, v), commitLabel: null });
   const lvl = el('div', { class: 'btn-row list-levels' },
     el('button', { class: 'seg-btn', title: 'Move out a level (Shift+Tab while typing)', 'aria-label': 'Decrease indent', html: icon('indentLess', 17), onclick: () => indentAll(L, -1) }),
     el('button', { class: 'seg-btn', title: 'Move in a level (Tab while typing)', 'aria-label': 'Increase indent', html: icon('indentMore', 17), onclick: () => indentAll(L, 1) }));
   const kids = [el('div', { class: 'list-row' }, quick, lvl), styleSel];
-  if (listOn(L) && !BULLET_LISTS.has(L.list)) kids.push(slider({ label: 'Start at', min: 1, max: 50, hardMax: 3999, get: () => L.listStart || 1, set: (v) => { L.listStart = Math.max(1, Math.round(v)); remeasureText(L); }, commitLabel: 'List start' }));
-  kids.push(el('p', { class: 'help' }, 'Each line becomes an item. While typing, Tab moves a line in a level and Shift+Tab moves it back; Enter starts the next item at the same level.'));
-  box.append(section('Lists', ...kids));
+  const numbered = L.text.split('\n').some((p) => { const st = paraListStyle(p) || (L.list !== 'none' && L.list); return st && !BULLET_LISTS.has(st); });
+  if (numbered) kids.push(slider({ label: 'Start at', min: 1, max: 50, hardMax: 3999, get: () => listStartOf(L), set: (v) => setListStart(L, Math.max(1, Math.round(v))), commitLabel: 'List start' }));
+  kids.push(el('p', { class: 'help' }, 'While typing, start a line with - or * and a space for bullets, or 1. a. i. and a space for numbers, letters or roman numerals. Enter starts the next item; Enter on an empty item ends the list. Tab and Shift+Tab move an item in and out a level.'));
+  const sec = section('Lists', ...kids);
+  sec.classList.add('keeps-typing');
+  box.append(sec);
 }
 /* indent from the panel: the line with the cursor while typing, otherwise every line */
 function indentAll(L, dir) {

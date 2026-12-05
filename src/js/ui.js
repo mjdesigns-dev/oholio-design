@@ -57,7 +57,7 @@ function selectField({ label, options, get, set, commitLabel }) {
   const s = el('select', { id, class: 'select' });
   for (const [v, t] of options) s.append(el('option', { value: v }, t));
   bind(() => { s.value = get(); });
-  s.addEventListener('change', () => { set(s.value); commit(commitLabel || label); requestRender(); UI.refreshProps(true); });
+  s.addEventListener('change', () => { set(s.value); if (commitLabel !== null && commitLabel !== false) commit(commitLabel || label); requestRender(); UI.refreshProps(true); });
   return el('div', { class: 'ctl' }, label ? el('div', { class: 'ctl-top' }, el('label', { for: id }, label)) : null, s);
 }
 function segmented({ label, options, get, set, commitLabel, iconOnly = false, cls = '' }) {
