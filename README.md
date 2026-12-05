@@ -6,9 +6,10 @@
 
 ## Install it
 
-1. Open the download page above and click **Download for Mac** (Apple silicon Macs, M1 or newer, macOS 12 or later).
-2. Open **Oholio-Design-Mac.dmg** from Downloads and drag **Oholio Design** onto **Applications**.
-3. Open it from Applications. The first time, your Mac says it can't verify the app: click **Done**, then go to **System Settings › Privacy & Security**, scroll down, click **Open Anyway** and enter your Mac password. After that it opens normally.
+On the download page, click **Download for Mac** (Apple silicon Macs, macOS 12 or later) or **Download for Windows** (Windows 10 and 11).
+
+- **Mac:** open **Oholio-Design-Mac.dmg** from Downloads and drag **Oholio Design** onto **Applications**. Open it from Applications. The first time, your Mac says it can't verify the app: click **Done**, then go to **System Settings › Privacy & Security**, scroll down, click **Open Anyway** and enter your Mac password. After that it opens normally.
+- **Windows:** open **Oholio-Design-Setup.exe** from Downloads. If a blue box says **Windows protected your PC**, click **More info**, then **Run anyway**. It installs and opens by itself; next time, open it from the Start menu or the desktop icon.
 
 Coming from Oholi: everything carries over the first time Oholio Design opens (profiles, designs, templates, brand kit, API keys). Drag the old **Oholi** app from Applications to the Trash afterwards.
 
@@ -16,13 +17,13 @@ Coming from Oholi: everything carries over the first time Oholio Design opens (p
 
 Every time it opens, Oholio Design asks GitHub for a newer version. When there is one, a notice appears at the bottom right with what's new: **Update now** downloads it, checks it matches the release exactly, swaps it in and reopens the app (your work is saved first). **Later** hides it until the next launch. The same is under your profile picture (**Check for updates**, or **Update to version …** with a red dot when one is waiting), and in the menu bar under **Oholio Design › Check for Updates…**.
 
-The app isn't signed with an Apple Developer ID, so it can't use macOS's own updater; the one-click update works when the app is in your Applications folder. If it's run from the disk image or Downloads, the notice says so and offers the download instead.
+The app isn't signed with an Apple Developer ID, so it can't use macOS's own updater; the one-click update works when the app is in your Applications folder. If it's run from the disk image or Downloads, the notice says so and offers the download instead. On Windows, **Update now** downloads the new installer, checks it against the release and runs it quietly; the app reopens on the new version.
 
 ## Putting out a new version
 
-1. Change `"version"` in `package.json` (for example to `0.13.1`).
+1. Change `"version"` in `package.json` (for example to `0.13.2`).
 2. Write what changed in `RELEASE_NOTES.md`, one line per change starting with `- `. The first four lines show in the app's update notice.
-3. Commit and push to `main`. Because `package.json` changed, the **Build and release** action builds the Mac app on GitHub (about 10 minutes) and publishes **v0.13.1** on the Releases page with the disk image, the update zip and its checksum file.
+3. Commit and push to `main`. Because `package.json` changed, the **Build and release** action builds the Mac and Windows apps on GitHub (about 10 to 15 minutes) and publishes the new version on the Releases page with the Mac disk image, the Windows installer, and the files the apps use to update themselves.
 4. The download page always links the newest release, and installed copies see it the next time they open.
 
 ## Where your designs are kept
@@ -188,6 +189,11 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Every font installed on your Mac** shows up in the font menu under "On this computer", searchable and previewed in its own face.
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
+
+## What's new in v0.13.1
+
+- **Windows version**: Oholio Design installs on Windows 10 and 11 from the same download page, and updates itself there too.
+- The download page is simpler: one button for Mac and one for Windows.
 
 ## What's new in v0.13
 
@@ -389,7 +395,7 @@ Everything from v0.1 is still here: layers, masks, AI Cutout, Color Cutout, Wand
 | Updates and design storage (iCloud Drive) | `src/js/system.js`, `main.js` (`update`, `storage`) |
 | Text layout: wrapping, lists, alignment | `src/js/model.js` (`layoutTextLines`) |
 | Editing text on the canvas (cursor, selection, Tab levels) | `src/js/tools.js` (`TextEd`) |
-| Download page | `docs/index.html` (GitHub Pages) |
+| Download page | `index.html` and `docs/` (GitHub Pages, from the main branch) |
 | Build and release on GitHub | `.github/workflows/release.yml`, `RELEASE_NOTES.md` |
 | Open, save, export, clipboard | `src/js/io.js` |
 

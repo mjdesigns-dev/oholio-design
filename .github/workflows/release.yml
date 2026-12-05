@@ -1,4 +1,4 @@
-# Builds Oholio Design for Mac and publishes it on the Releases page.
+# Builds Oholio Design for Mac and Windows and publishes it on the Releases page.
 # Runs whenever package.json changes on main. If that version hasn't been released yet, it builds it and
 # publishes it as a release named v<version>, with RELEASE_NOTES.md as the notes (the app shows them in its
 # update notice). It can also be started by hand from the Actions tab (Build and release > Run workflow).
@@ -39,7 +39,15 @@ jobs:
   build:
     needs: check
     if: needs.check.outputs.exists == 'false'
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: --mac
+          - os: windows-latest
+            target: --win
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -47,24 +55,32 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Build the Mac app
-        run: npx electron-builder --mac --publish never
+      - name: Build the app
+        run: npx electron-builder ${{ matrix.target }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Check the app opens its files
+      - name: Check the Mac files
+        if: runner.os == 'macOS'
         run: |
           ls -la dist
           test -f dist/Oholio-Design-Mac.dmg
           test -f dist/Oholio-Design-Mac.zip
-          test -f dist/latest-mac.yml
           grep -q "Oholio-Design-Mac.zip" dist/latest-mac.yml
+      - name: Check the Windows files
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          ls -la dist
+          test -f dist/Oholio-Design-Setup.exe
+          grep -q "Oholio-Design-Setup.exe" dist/latest.yml
       - uses: actions/upload-artifact@v7
         with:
-          name: mac
+          name: installer-${{ matrix.os }}
           if-no-files-found: error
           path: |
             dist/*.dmg
             dist/*.zip
+            dist/*.exe
             dist/*.blockmap
             dist/latest*.yml
 

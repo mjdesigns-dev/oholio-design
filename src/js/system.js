@@ -157,13 +157,13 @@ UI.openStorage = async function () {
   if (!info.inCloud) {
     opts.append(el('button', { class: 'store-opt' + (info.icloud ? '' : ' off'), disabled: !info.icloud, onclick: async () => { closeModal(); const r = await DesignStore.move('icloud'); if (r?.ok) UI.openStorage(); } },
       el('span', { class: 'store-ic', html: icon('cloud', 20) }),
-      el('div', {}, el('b', {}, 'Move to iCloud Drive'), el('span', {}, info.icloud ? `They’ll be in ${info.icloudTarget}, backed up and on your other Apple devices.` : 'iCloud Drive isn’t turned on for this Mac. Turn it on in System Settings › your name › iCloud › Drive, then come back here.'))));
+      el('div', {}, el('b', {}, 'Move to iCloud Drive'), el('span', {}, info.icloud ? `They’ll be in ${info.icloudTarget}, backed up and on your other devices.` : isMac ? 'iCloud Drive isn’t turned on for this Mac. Turn it on in System Settings › your name › iCloud › Drive, then come back here.' : 'iCloud Drive isn’t set up on this computer. Install iCloud for Windows from the Microsoft Store, sign in and turn on iCloud Drive, then come back here.'))));
   }
   opts.append(el('button', { class: 'store-opt', onclick: async () => { closeModal(); const r = await DesignStore.move('choose'); if (r?.ok) UI.openStorage(); } },
     el('span', { class: 'store-ic', html: icon('folder', 20) }),
     el('div', {}, el('b', {}, 'Choose another folder…'), el('span', {}, 'Everything moves there together, and Oholio Design keeps working from the new place.'))));
   body.append(el('h3', { class: 'store-h' }, 'Move them'), opts);
-  if (info.inCloud || info.icloud) body.append(icloudHelp());
+  if (isMac && (info.inCloud || info.icloud)) body.append(icloudHelp());
   openModal({ title: 'Design storage', body, cls: 'modal-storage', actions: [{ label: 'Done', primary: true }] });
   DesignStore.info(true).then((i) => { size.textContent = `${i.count} design${i.count === 1 ? '' : 's'} · ${mb(i.bytes || 0)}`; }).catch(() => { size.textContent = ''; });
 };
@@ -177,7 +177,7 @@ async function offerICloudMove() {
   openModal({
     title: 'Keep your designs in iCloud Drive?',
     body: el('div', { class: 'stack-form' },
-      el('p', { class: 'modal-text' }, `Oholio Design can move your designs, templates and uploads from ${info.label} to a folder called `, el('b', {}, 'Oholio Designs'), ' in iCloud Drive. They’ll be backed up and on your other Apple devices, and macOS can free up space on this Mac by keeping older designs only in iCloud.'),
+      el('p', { class: 'modal-text' }, `Oholio Design can move your designs, templates and uploads from ${info.label} to a folder called `, el('b', {}, 'Oholio Designs'), isMac ? ' in iCloud Drive. They’ll be backed up and on your other Apple devices, and macOS can free up space on this Mac by keeping older designs only in iCloud.' : ' in iCloud Drive. They’ll be backed up and on your other devices.'),
       el('p', { class: 'modal-text soft' }, 'You can change this any time from your profile picture › Design storage.')),
     actions: [{ label: 'Not now' }, { label: 'Move to iCloud Drive', primary: true, onClick: async () => { setTimeout(async () => { const r = await DesignStore.move('icloud'); if (r?.ok) UI.openStorage(); }, 30); } }],
   });

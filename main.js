@@ -42,6 +42,7 @@ function createWindow() {
     title: APP_NAME,
     backgroundColor: '#f3f5fc',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    autoHideMenuBar: !isMac,
     trafficLightPosition: { x: 18, y: 20 },
     icon: path.join(__dirname, 'build', 'icon.png'),
     show: false,
@@ -443,10 +444,10 @@ async function tplOp(req, now) {
    A profile's designs folder holds its .oholi files and an Uploads folder; its "App Data" folder holds the
    library index, thumbnails, templates and the uploads list. Moving the library moves all of it at once.
    On the same disk a move is a rename, so it's instant and never makes a second copy. */
-const ICLOUD_DRIVE = process.env.OHOLI_ICLOUD_DIR || path.join(os.homedir(), 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
+const ICLOUD_DRIVE = process.env.OHOLI_ICLOUD_DIR || (process.platform === 'win32' ? path.join(os.homedir(), 'iCloudDrive') : path.join(os.homedir(), 'Library', 'Mobile Documents', 'com~apple~CloudDocs'));
 const STORE_BASE = 'Oholio Designs';
 async function icloudAvailable() {
-  if (!isMac && !process.env.OHOLI_ICLOUD_DIR) return false;
+  if (!isMac && process.platform !== 'win32' && !process.env.OHOLI_ICLOUD_DIR) return false;
   try { return (await fs.stat(ICLOUD_DRIVE)).isDirectory(); } catch (_) { return false; }
 }
 const inside = (dir, p) => { const rel = path.relative(dir, p); return !rel.startsWith('..') && !path.isAbsolute(rel); };
@@ -696,7 +697,8 @@ ipcMain.handle('uploads', (_e, req = {}) => libQueue(async () => {
    the newest release. Installing downloads the Mac zip, checks it byte for byte against the release's
    checksum, unpacks it, and swaps it in for this copy once the app has quit, then opens the new version.
    The app isn't signed by Apple, so it can't use the usual macOS updater; a copy downloaded by the app itself
-   isn't quarantined, so macOS opens the new version without asking again. */
+   isn't quarantined, so macOS opens the new version without asking again. On Windows, electron-updater
+   downloads the new installer and runs it quietly. */
 const UPDATE_OWNER = 'mjdesigns-dev', UPDATE_REPO = 'oholio-design';
 const DOWNLOAD_PAGE = `https://${UPDATE_OWNER}.github.io/${UPDATE_REPO}/`;
 const UPDATE_API = process.env.OHOLI_UPDATE_API || `https://api.github.com/repos/${UPDATE_OWNER}/${UPDATE_REPO}/releases/latest`;
@@ -714,6 +716,7 @@ function bundlePath() {
   return m ? m[1] : null;
 }
 function selfUpdate() {
+  if (process.platform === 'win32') return app.isPackaged ? { ok: true, win: true } : { ok: false, why: 'dev' };
   if (!process.env.OHOLI_TEST_BUNDLE && (!isMac || !app.isPackaged)) return { ok: false, why: 'dev' };
   const b = bundlePath();
   if (!b) return { ok: false, why: 'dev' };
@@ -731,11 +734,13 @@ async function checkForUpdate() {
   const v = String(j.tag_name || '').replace(/^v/i, '');
   if (!v || !newerVersion(v, appVersion())) return { state: 'none', version: appVersion() };
   const assets = Array.isArray(j.assets) ? j.assets : [];
-  const zip = assets.find((a) => /\.zip$/i.test(a.name) && /mac/i.test(a.name)) || assets.find((a) => /\.zip$/i.test(a.name));
-  const yml = assets.find((a) => /^latest-mac\.yml$/i.test(a.name));
+  const win = process.platform === 'win32';
+  const zip = win ? assets.find((a) => /\.exe$/i.test(a.name)) : assets.find((a) => /\.zip$/i.test(a.name) && /mac/i.test(a.name)) || assets.find((a) => /\.zip$/i.test(a.name));
+  const yml = assets.find((a) => (win ? /^latest\.yml$/i : /^latest-mac\.yml$/i).test(a.name));
   updateFound = { version: v, notes: String(j.body || '').slice(0, 2000), zip: zip?.browser_download_url || null, size: zip?.size || 0, zipName: zip?.name || '', yml: yml?.browser_download_url || null, page: DOWNLOAD_PAGE };
   const can = selfUpdate();
-  return { state: 'available', version: v, current: appVersion(), notes: updateFound.notes, size: updateFound.size, canInstall: can.ok && !!updateFound.zip && !!updateFound.yml, why: can.ok ? (updateFound.zip ? null : 'no-zip') : can.why, page: DOWNLOAD_PAGE };
+  const has = !!updateFound.zip && !!updateFound.yml;
+  return { state: 'available', version: v, current: appVersion(), notes: updateFound.notes, size: updateFound.size, canInstall: can.ok && has, why: can.ok ? (has ? null : 'no-zip') : can.why, page: DOWNLOAD_PAGE };
 }
 /* the release's own checksum for the zip (electron-builder writes it into latest-mac.yml) */
 async function expectedSha512(name) {
@@ -777,6 +782,7 @@ async function installUpdate(sender) {
   if (!can.ok) return { ok: false, why: can.why, page: DOWNLOAD_PAGE };
   const progress = (m) => { try { sender.send('update-progress', m); } catch (_) { /* window closed */ } };
   updateBusy = true;
+  if (can.win) return installUpdateWindows(progress);
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'oholio-update-'));
   try {
     const want = await expectedSha512(updateFound.zipName);
@@ -820,6 +826,26 @@ async function installUpdate(sender) {
   } catch (err) {
     updateBusy = false;
     fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
+    const m = String(err && err.message || err);
+    return { ok: false, error: AI_CONN_ERR.test(m) ? 'Couldn’t reach GitHub to download the update. Check your internet connection.' : m };
+  }
+}
+/* Windows: electron-updater downloads the new installer (checked against the release's latest.yml) and runs it */
+async function installUpdateWindows(progress) {
+  try {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.removeAllListeners('download-progress');
+    autoUpdater.on('download-progress', (p) => progress({ phase: 'download', got: p.transferred || 0, total: p.total || 0 }));
+    const r = await autoUpdater.checkForUpdates();
+    if (!r || !r.updateInfo || !newerVersion(r.updateInfo.version, appVersion())) throw new Error('There’s no newer version to install.');
+    await autoUpdater.downloadUpdate();
+    progress({ phase: 'restart' });
+    setTimeout(() => { allowClose = true; quitting = true; autoUpdater.quitAndInstall(true, true); }, 600);
+    return { ok: true };
+  } catch (err) {
+    updateBusy = false;
     const m = String(err && err.message || err);
     return { ok: false, error: AI_CONN_ERR.test(m) ? 'Couldn’t reach GitHub to download the update. Check your internet connection.' : m };
   }
