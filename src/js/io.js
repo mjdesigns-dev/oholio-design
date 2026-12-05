@@ -1,0 +1,325 @@
+/* Oholio Design — open, save, export, drag & drop, clipboard, recent projects */
+'use strict';
+
+const CLIP_MARK = 'oholi-layers:';
+let LayerClipboard = null;
+
+/* PNG data URLs are cached per canvas version, so autosave only re-encodes images that changed. */
+const _dataURLs = new WeakMap();
+function canvasDataURL(c) {
+  const v = c.__v;
+  const hit = _dataURLs.get(c);
+  if (hit && v != null && hit.v === v) return hit.u;
+  const u = c.toDataURL('image/png');
+  if (v != null) _dataURLs.set(c, { v, u });
+  return u;
+}
+
+const IO = {
+  async openDialog() {
+    if (isNative()) {
+      const f = await window.oholiNative.openFile({ filters: [{ name: 'Images and Oholio Design projects', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', PROJECT_EXT, 'ochre', 'json'] }] });
+      if (f) await IO.handleBlob(new Blob([f.data]), f.name, f.path);
+      return;
+    }
+    const inp = $('#fileInput');
+    inp.value = '';
+    inp.click();
+  },
+  async handleFiles(files, at) { for (const f of files) await IO.handleBlob(f, f.name, null, at); },
+
+  async handleBlob(blob, name = 'image', path = null, at = null) {
+    const lower = (name || '').toLowerCase();
+    if (/\.(oholi|ochre|json)$/.test(lower)) {
+      try {
+        const data = JSON.parse(await blob.text());
+        if ((await Library.flush({ leaving: true })) === false) return;
+        const known = path ? Library.data.designs.find((d) => d.path === path) : null;
+        await IO.loadProject(data, path, known ? { libId: known.id, name: known.name, folder: known.folder } : {});
+        if (!known) { await Library.adoptFile(path && path.endsWith('.' + PROJECT_EXT) ? path : null, App.doc.name); if (!App.libId) Library.save(); }
+      }
+      catch (err) { console.error(err); toast('That file isn’t a project Oholio Design can read.', 'error'); }
+      return;
+    }
+    let c;
+    const typed = blob.type ? blob : new Blob([blob], { type: mimeFromName(lower) });
+    try { c = await blobToCanvas(typed); }
+    catch (_) { toast(`Couldn’t open “${name}”. Try a PNG, JPG, WebP or SVG image.`, 'error'); return; }
+    c.__hasAlpha = hasTransparency(c);
+    const base = (name || 'Photo').replace(/\.[a-z0-9]+$/i, '');
+    // every upload is kept in Uploads for all your designs
+    Uploads.add(c, base, typed);
+    if (!App.doc || UI.homeOpen()) {
+      if ((await Library.flush({ leaving: true })) === false) return;
+      newDocument({ width: c.width, height: c.height, background: null, name: base });
+      const L = makeImageLayer(c, base, false);
+      App.layers.push(L);
+      setSelection([L.id], { expand: false });
+      resetHistory('Open image');
+      UI.hideHome(); UI.refreshAll(); fitView();
+      Library.changed();
+      return;
+    }
+    // dropped onto a frame → fill it
+    const target = at ? pickLayer(at, (l) => l.type === 'image' && !!l.frame && !l.locked) : null;
+    const sel = selectedLayer();
+    const frame = target || (!at && sel && sel.type === 'image' && sel.placeholder ? sel : null);
+    if (frame && !frame.locked) { fillFrameWith(frame, c, base); setSelection([frame.id], { expand: false }); commit('Fill frame'); UI.selectionChanged(); return; }
+    IO.addImageLayer(c, base, at);
+  },
+
+  addImageLayer(c, name = 'Photo', at = null) {
+    const sel = selectedLayer();
+    if (!at && sel && sel.type === 'image' && sel.placeholder && !sel.locked) { fillFrameWith(sel, c, name); commit('Fill frame'); UI.selectionChanged(); return; }
+    const L = makeImageLayer(c, name, true);
+    if (at) { L.cx = at.x; L.cy = at.y; const ab = abAt(at.x, at.y); if (ab) L.ab = ab.id; }
+    addLayer(L, { index: App.layers.length });
+    commit('Add image');
+    UI.selectionChanged();
+    setTool('move');
+  },
+
+  serialize() {
+    const layers = App.layers.map((L) => {
+      const o = cloneLayerState(L);
+      if (L.src) o.src = canvasDataURL(L.src);
+      if (L.mask) o.mask = canvasDataURL(L.mask);
+      return o;
+    });
+    return JSON.stringify({ app: 'oholi', version: 3, doc: App.doc, layers, groups: App.groups });
+  },
+
+  async loadProject(data, path = null, lib = {}) {
+    if (!data || !['oholi', 'ochre'].includes(data.app) || !data.doc) throw new Error('not a project');
+    busy(true, 'Opening project…');
+    try {
+      let doc = data.doc;
+      if (!doc.artboards) {   // v1 (Ochre) project: one page → one artboard
+        const ab = makeArtboard({ name: 'Artboard 1', w: doc.width, h: doc.height, background: doc.background });
+        doc = { name: doc.name, artboards: [ab], active: ab.id };
+      }
+      const layers = [];
+      for (const o of data.layers || []) {
+        const L = { ...o };
+        if (o.src) { L.src = await dataURLToCanvas(o.src); L.src.__hasAlpha = hasTransparency(L.src); }
+        if (o.mask) L.mask = await dataURLToCanvas(o.mask);
+        if (L.type === 'image') {
+          L.adj = { ...ADJ_DEFAULTS, ...(L.adj || {}) };
+          L.fade = L.fade || { type: 'none', amount: 45 };
+          L.frameBorder = L.frameBorder || { width: 0, color: '#ffffff' };
+          L.crop = L.crop || null; L.frame = L.frame || null;
+          L.fx = Array.isArray(L.fx) ? L.fx : [];
+          if (L.adj.blur) { L.fx.unshift(makeFX('gblur', { radius: clamp(Math.round(L.adj.blur * 2.5), 1, 100) })); L.adj.blur = 0; }
+        }
+        if (L.type === 'text' && (!L.effect || !L.effect.type)) L.effect = effectDefaults('none');
+        if (!L.ab) L.ab = doc.artboards[0].id;
+        L.group = L.group || null;
+        layers.push(L);
+      }
+      if (lib.abName) nameArtboards(doc.artboards, lib.abName);
+      newDocument({ name: lib.name || doc.name, artboards: doc.artboards, active: doc.active, layers, groups: data.groups || {} });
+      App.filePath = path && path.endsWith('.' + PROJECT_EXT) ? path : null;
+      App.libId = lib.libId || null; App.libFolder = lib.folder || null;
+      Library.seq = Library.savedSeq = 0;
+      UI.hideHome();
+      if (!lib.quiet) toast(`Opened “${App.doc.name}”`);
+    } finally { busy(false); }
+  },
+
+  /* ⌘S: save to Your designs (autosave does this too) */
+  async saveProject() {
+    if (!App.doc) return;
+    if (App.tplEdit) return UI.saveTemplateNow();
+    if (App.editingTextId) commitTextEdit();
+    if (App.crop) applyCrop();
+    await Library.save({ quiet: false, force: true });
+  },
+  /* Save a copy as a .oholi file somewhere else; the library keeps the original */
+  async saveCopyAs() {
+    if (!App.doc) return;
+    if (App.editingTextId) commitTextEdit();
+    if (App.crop) applyCrop();
+    const json = IO.serialize();
+    const fname = safeName(App.doc.name) + '.' + PROJECT_EXT;
+    if (isNative()) {
+      const res = await window.oholiNative.saveFile({ defaultName: fname, path: null, filters: [{ name: 'Oholio Design project', extensions: [PROJECT_EXT] }], data: json });
+      if (res) toast(`Saved a copy as ${res.path.split(/[\\/]/).pop()}`, 'ok');
+      return;
+    }
+    download(new Blob([json], { type: 'application/json' }), fname);
+    toast('Project file downloaded. If nothing appeared, this preview can’t download files; the desktop app can.', 'info', 5200);
+  },
+
+  async renderExport(format, opts) {
+    RENDER_EXPORT.on = true;
+    try { return await IO._renderExport(format, opts); } finally { RENDER_EXPORT.on = false; }
+  },
+  async _renderExport(format, { abId, scale, quality, transparent, layerOnly }) {
+    if (format === 'svg') return new Blob([exportSVGString(abId)], { type: 'image/svg+xml' });
+    const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[format];
+    let c = renderToCanvas(scale, { abId, transparent: transparent && format !== 'jpg', layerId: layerOnly ? App.selectedId : null });
+    if (format === 'jpg') {
+      const flat = newCanvas(c.width, c.height);
+      const x = flat.getContext('2d');
+      x.fillStyle = (getAB(abId) || AB()).background || '#ffffff'; x.fillRect(0, 0, flat.width, flat.height);
+      x.drawImage(c, 0, 0);
+      c = flat;
+    }
+    return canvasToBlob(c, type, quality);
+  },
+
+  /* which artboards an export covers: explicit ids (in artboard order), or 'all' / 'current' */
+  exportArtboards(ids, which = 'current') {
+    if (Array.isArray(ids) && ids.length) return App.doc.artboards.filter((a) => ids.includes(a.id));
+    return which === 'all' ? App.doc.artboards : [AB()];
+  },
+  /* one file name per artboard, never two the same */
+  exportNames(abs, ext, suffix = '') {
+    const multi = abs.length > 1 || App.doc.artboards.length > 1;
+    const used = new Map();
+    return abs.map((ab) => {
+      let n = safeName(App.doc.name) + (multi ? '-' + safeName(ab.name) : '') + suffix;
+      const k = n.toLowerCase(); const c = (used.get(k) || 0) + 1; used.set(k, c);
+      if (c > 1) n += '-' + c;
+      return n + '.' + ext;
+    });
+  },
+  async saveFiles(files, label) {
+    if (isNative()) {
+      if (files.length > 1) {
+        const dir = await window.oholiNative.chooseFolder();
+        if (!dir) return null;
+        for (const f of files) await window.oholiNative.writeFile(dir, f.name, await f.blob.arrayBuffer());
+        toast(`Exported ${files.length} ${label}`, 'ok');
+      } else {
+        const f = files[0];
+        const ext = f.name.split('.').pop();
+        const res = await window.oholiNative.saveFile({ defaultName: f.name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }], data: await f.blob.arrayBuffer() });
+        if (res) toast(`Exported ${res.path.split(/[\\/]/).pop()}`, 'ok');
+      }
+      return files;
+    }
+    for (const f of files) download(f.blob, f.name);
+    return files;
+  },
+
+  async exportPDF({ ids, which = 'all', quality = 'print', mode = 'combined' }) {
+    if (App.editingTextId) commitTextEdit();
+    if (App.crop) applyCrop();
+    const abs = IO.exportArtboards(ids, which);
+    if (!abs.length) return null;
+    const separate = mode === 'separate' && abs.length > 1;
+    const files = [];
+    busy(true, quality === 'print' ? 'Making a print-quality PDF…' : 'Making a PDF…'); await nextFrame();
+    try {
+      if (separate) {
+        const names = IO.exportNames(abs, 'pdf');
+        for (let i = 0; i < abs.length; i++) {
+          busy(true, `Making PDF ${i + 1} of ${abs.length}…`); await nextFrame();
+          files.push({ blob: await buildPDF([abs[i]], { quality, title: `${App.doc.name} – ${abs[i].name}` }), name: names[i] });
+        }
+      } else {
+        const blob = await buildPDF(abs, { quality, title: App.doc.name });
+        const name = safeName(App.doc.name) + (abs.length === 1 && App.doc.artboards.length > 1 ? '-' + safeName(abs[0].name) : '') + '.pdf';
+        files.push({ blob, name });
+      }
+    } catch (err) { console.error(err); toast('Couldn’t make the PDF: ' + (err?.message || err), 'error', 6000); return null; }
+    finally { busy(false); }
+    return IO.saveFiles(files, 'PDFs');
+  },
+
+  async exportImage({ format = 'png', scale = 1, quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality = 'print', pdfMode = 'combined' }) {
+    if (App.editingTextId) commitTextEdit();
+    if (App.crop) applyCrop();
+    if (format === 'pdf') return IO.exportPDF({ ids, which, quality: pdfQuality, mode: pdfMode });
+    const abs = layerOnly ? [AB()] : IO.exportArtboards(ids, which);
+    if (!abs.length) return null;
+    const names = layerOnly ? [safeName(App.doc.name) + '-layer.' + format] : IO.exportNames(abs, format);
+    const files = [];
+    if (abs.length > 2) { busy(true, `Exporting ${abs.length} artboards…`); await nextFrame(); }
+    try {
+      for (let i = 0; i < abs.length; i++) {
+        const blob = await IO.renderExport(format, { abId: abs[i].id, scale, quality, transparent, layerOnly });
+        files.push({ blob, name: names[i] });
+      }
+    } finally { busy(false); }
+    return IO.saveFiles(files, 'files');
+  },
+
+  async pasteImageFromItems(items) {
+    for (const it of items) {
+      if (it.kind === 'file' && it.type.startsWith('image/')) {
+        const f = it.getAsFile();
+        if (f) { await IO.handleBlob(f, f.name || 'Pasted image'); return true; }
+      }
+    }
+    return false;
+  },
+};
+
+
+function mimeFromName(n) {
+  if (n.endsWith('.png')) return 'image/png';
+  if (n.endsWith('.webp')) return 'image/webp';
+  if (n.endsWith('.gif')) return 'image/gif';
+  if (n.endsWith('.avif')) return 'image/avif';
+  if (n.endsWith('.bmp')) return 'image/bmp';
+  if (n.endsWith('.svg')) return 'image/svg+xml';
+  return 'image/jpeg';
+}
+function safeName(s) { return (s || 'design').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'design'; }
+function hasTransparency(c) {
+  try {
+    const s = Math.min(1, 256 / Math.max(c.width, c.height));
+    const t = document.createElement('canvas'); t.width = Math.max(1, Math.round(c.width * s)); t.height = Math.max(1, Math.round(c.height * s));
+    const x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, t.width, t.height);
+    const d = x.getImageData(0, 0, t.width, t.height).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
+  } catch (_) { /* unreadable */ }
+  return false;
+}
+
+function initIO() {
+  $('#fileInput').addEventListener('change', (e) => IO.handleFiles(Array.from(e.target.files || [])));
+  let depth = 0;
+  const dz = $('#dropZone');
+  window.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types?.includes('Files')) { depth++; dz.hidden = false; e.preventDefault(); } });
+  window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) dz.hidden = true; });
+  // places with their own drop target (like AI reference images) take the files themselves
+  const ownDrop = (e) => !!e.target?.closest?.('[data-own-drop]');
+  // over a photo frame, the overlay steps aside so the frame's highlight shows
+  window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); if (ownDrop(e) || App.dropFrame) dz.hidden = true; else if (depth) dz.hidden = false; } });
+  window.addEventListener('drop', async (e) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault(); depth = 0; dz.hidden = true;
+    if (ownDrop(e)) return;
+    const at = dragDocPoint(e) || null;
+    await IO.handleFiles(Array.from(e.dataTransfer.files), at);
+  });
+  const copySel = () => { LayerClipboard = selectedLayers().sort((a, b) => layerIndex(a.id) - layerIndex(b.id)).map(cloneLayerState); };
+  document.addEventListener('copy', (e) => {
+    if (isTypingTarget(document.activeElement) || !App.sel.length) return;
+    copySel(); e.clipboardData.setData('text/plain', CLIP_MARK + App.sel.length); e.preventDefault();
+    toast(App.sel.length > 1 ? `${App.sel.length} layers copied` : 'Layer copied');
+  });
+  document.addEventListener('cut', (e) => {
+    if (isTypingTarget(document.activeElement) || !App.sel.length) return;
+    copySel(); e.clipboardData.setData('text/plain', CLIP_MARK + App.sel.length); e.preventDefault();
+    for (const id of App.sel.slice()) removeLayer(id);
+    commit('Cut'); UI.selectionChanged();
+  });
+  document.addEventListener('paste', async (e) => {
+    if (isTypingTarget(document.activeElement)) return;
+    const cd = e.clipboardData;
+    if (!cd) return;
+    if (await IO.pasteImageFromItems(Array.from(cd.items || []))) { e.preventDefault(); return; }
+    const text = cd.getData('text/plain');
+    if (!App.doc) return;
+    e.preventDefault();
+    if (text && text.startsWith(CLIP_MARK) && LayerClipboard) Actions.pasteLayers();
+    else if (text && text.trim()) {
+      const L = makeTextLayer({ text: text.trim().slice(0, 2000), size: Math.round(abMin() * 0.05), font: brandKit().body, weight: 400, color: '#14173a' });
+      addLayer(L, { index: App.layers.length }); commit('Paste text'); UI.selectionChanged();
+    }
+  });
+}

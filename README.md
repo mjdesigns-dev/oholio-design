@@ -1,0 +1,411 @@
+# Oholio Design
+
+**Design with purpose.** A desktop design studio for the Mac: Photoshop-style photo editing, Canva-style layout, and Illustrator-style vector tools in one app. Formerly called Oholi. Made by [MJ Designs](https://mjdesigns.media).
+
+**Download:** https://mjdesigns-dev.github.io/oholio-design/
+
+## Install it
+
+1. Open the download page above and click **Download for Mac** (Apple silicon Macs, M1 or newer, macOS 12 or later).
+2. Open **Oholio-Design-Mac.dmg** from Downloads and drag **Oholio Design** onto **Applications**.
+3. Open it from Applications. The first time, your Mac says it can't verify the app: click **Done**, then go to **System Settings › Privacy & Security**, scroll down, click **Open Anyway** and enter your Mac password. After that it opens normally.
+
+Coming from Oholi: everything carries over the first time Oholio Design opens (profiles, designs, templates, brand kit, API keys). Drag the old **Oholi** app from Applications to the Trash afterwards.
+
+## Updates
+
+Every time it opens, Oholio Design asks GitHub for a newer version. When there is one, a notice appears at the bottom right with what's new: **Update now** downloads it, checks it matches the release exactly, swaps it in and reopens the app (your work is saved first). **Later** hides it until the next launch. The same is under your profile picture (**Check for updates**, or **Update to version …** with a red dot when one is waiting), and in the menu bar under **Oholio Design › Check for Updates…**.
+
+The app isn't signed with an Apple Developer ID, so it can't use macOS's own updater; the one-click update works when the app is in your Applications folder. If it's run from the disk image or Downloads, the notice says so and offers the download instead.
+
+## Putting out a new version
+
+1. Change `"version"` in `package.json` (for example to `0.13.1`).
+2. Write what changed in `RELEASE_NOTES.md`, one line per change starting with `- `. The first four lines show in the app's update notice.
+3. Commit and push to `main`. Because `package.json` changed, the **Build and release** action builds the Mac app on GitHub (about 10 minutes) and publishes **v0.13.1** on the Releases page with the disk image, the update zip and its checksum file.
+4. The download page always links the newest release, and installed copies see it the next time they open.
+
+## Where your designs are kept
+
+Designs, templates and uploads live together in one folder, **iCloud Drive › Oholio Designs** once it has moved there:
+
+- `Oholio Designs/*.oholi`: your designs, one file each.
+- `Oholio Designs/Uploads/`: every picture you've uploaded, as ordinary image files.
+- `Oholio Designs/App Data/`: the library list (names, folders, dates), thumbnails, templates and the uploads list. Leave this folder as it is.
+
+The first time Oholio Design opens with designs somewhere else (Oholi kept them in **Documents › Oholi Designs**), it offers to move them to iCloud Drive in one click. You can move them any time from your profile picture › **Design storage…** (also **Oholio Design › Design Storage…** in the menu bar), to iCloud Drive or any folder you choose. On the same disk a move is instant and never makes a second copy.
+
+**Saving space on your Mac:** iCloud Drive only frees space when macOS may keep older files in iCloud alone. Turn on **System Settings › your name › iCloud › Drive › Optimize Mac Storage**. Designs you haven't opened in a while then show a small cloud in Finder and download by themselves when you open them (Oholio Design waits for the download).
+
+You no longer need the old project folder (Documents › Projects › Oholi) once Oholio Design is installed from the download page: the code lives on GitHub and the app is built there.
+
+## Run it from the code (for testing)
+
+```bash
+npm install      # first time only
+npm start        # opens Oholio Design from this folder
+```
+
+## Profiles
+
+Each person who uses Oholio Design on this Mac signs in with a **username and password** and gets their own designs, templates, template categories, brand kit and settings.
+
+- The first time Oholio Design opens, you create your profile. **The first profile keeps everything made before profiles existed.**
+- Add more people from the sign-in screen (**Add profile**). Their designs go in their own folder: **Oholio Designs – Name** (in iCloud Drive when it's on).
+- **Keep me signed in on this computer** skips the sign-in screen next time. Switch people with the avatar at the bottom of the home menu (or in the top bar, or **File › Switch Profile…**).
+- The avatar menu also has **Change password** and **Delete profile** (deleting moves that person's designs folder and templates to the Trash).
+- Forgot a password? The sign-in screen shows the hint you set.
+- Passwords are stored only as salted scrypt hashes. Sign-in keeps profiles separate inside Oholio Design. It is not encryption: the design files are ordinary files that anyone using this Mac account can open in Finder.
+
+## Your designs (saved automatically)
+
+Oholio Design saves as you work, like Canva. Every design is a `.oholi` file in your profile's designs folder (see *Where your designs are kept*), and the home screen lists them:
+
+- **Your designs** on Home shows your most recent designs, with **Load more** at the bottom for the next ones; **Projects** shows everything, with search and sorting.
+- **Folders** live in Projects. Drag a design onto a folder, or use ⋯ › Move to. Folders only organize the list; the files stay in the designs folder.
+- Rename, duplicate, save as a template, show in Finder or delete (deleting moves the file to the Trash).
+- ⌘S saves right away. File › Save a copy as file… writes a separate `.oholi` anywhere you like.
+- Closing the window or quitting saves any last changes first.
+- **Pick several at once**: hover a design and tick the box in its corner (Shift-click ticks a whole run; clicking a card while picking ticks it too). A bar at the bottom then lets you **Move to folder** (an existing one or a **New folder…**) or **Delete** them together. Esc clears the picks. Dragging one of the picked designs onto a folder moves them all.
+
+## Templates and categories
+
+Oholio Design no longer comes with built-in templates; **Templates** holds the ones you make. Home › **Templates** shows **My templates** and any categories you add.
+
+- **Create a template** (the button by the categories, or the dashed **+ Create template** card at the end of every list) asks two things in one window: the **size** (any preset, or **Custom size** in pixels, inches or feet) and the **category** (one you have, or **+ New category…** to name a new one). **Create template** then opens a blank template at that size to design.
+- While you're editing a template, the **Export** button becomes **Save Template** (⌘S does the same) and a *Template* badge sits by the name. The first save asks for a name and a category. If you leave with unsaved changes, Oholio Design asks first. Export is still in the File menu.
+- Every template card has a **⋯** menu (or right-click): Use, Edit, Rename, **Move to category**, Delete.
+- **Categories**: the **+** chip adds one. The **⋯** chip turns on editing: hover a category for the **pencil** (rename) and **–** (delete, with an *Are you sure?*). Deleting a category moves its templates to My templates. My templates can be renamed but not deleted.
+- **Save as template** also works on any finished design: **File › Save as template…** or **⋯ › Save as template…** on its card.
+- Using a template always starts a **new design**, so the template never changes.
+- **Picking a size** (on Home, in the **Create** menu, or a **Custom size**) first asks for the **design's name**, which also names its artboard (rename the artboard any time in the Artboard panel on the right). Then it asks how to start: **Start from scratch** (a blank page; Enter in the name box does this too) or **Start with a template**, which shows your templates made in that shape, with category chips when they're in more than one category. Picking one opens it as a new design at the size you chose. With no templates for that size, the option says *No templates available. Start from scratch.*
+- Templates live in the designs folder's **App Data** folder, so they move to iCloud Drive with your designs.
+
+## AI Image
+
+The **AI Image** panel (left menu) makes pictures for your designs with **OpenAI's GPT Image 2.5**, the model behind ChatGPT's pictures and the top-rated image model as of October 2026. It uses your own OpenAI API key; each picture costs a few cents, billed by OpenAI.
+
+**Set it up once** (about 10 minutes):
+
+1. Go to [platform.openai.com](https://platform.openai.com) and sign in with your ChatGPT account. The API is billed separately from a ChatGPT plan.
+2. **Settings › Billing**: add a card and buy $5–10 of credit. Leave auto-recharge off, so it can never spend more than that.
+3. **Settings › Organization › General › Verify Organization**: a quick ID check with a government photo ID. OpenAI requires it for its image models; access can take up to 30 minutes to switch on afterwards.
+4. [API keys](https://platform.openai.com/api-keys) › **Create new secret key**, name it "Oholio Design", and copy it (it's shown only once).
+5. In Oholio Design, open **AI Image**, open **Settings & API key** at the bottom, paste the key and press **Save key**. Oholio Design checks it with OpenAI.
+
+**Write a detailed prompt first** (on by default) works the way ChatGPT does behind the scenes. ChatGPT has its text model turn your request into a fuller, more specific prompt before it draws, which is likely a big part of why its pictures look richer than short prompts sent straight to the picture model. Oholio Design now does the same. Your description, your reference images and your last couple of requests (so "make it warmer" or "same but at night" changes the last picture) go to the writing model, which works out the subject, setting, framing, lens or art style, lighting, colors and mood, keeping any exact words you want in the picture. GPT Image then draws that prompt. It adds about 1¢ and a few seconds. Open **The prompt Oholio Design wrote** to read it; **Edit it as my description** puts it in the box (and turns the option off) so you can change it word by word. If the prompt can't be written, your description is used as it is.
+
+**Reference images** work like attaching pictures in ChatGPT. Add up to 8 under the description and say how to use them:
+- **Add images** (or drop image files on the box, or paste an image into the description) for photos, logos, a flyer whose style you like, and so on. iPhone HEIC photos work too.
+- **Add from your design: Selection** uses the selected layer (or layers), **Artboard** uses the whole current artboard.
+- **Refine** on any picture under *Your pictures* adds it as a reference, so you can ask for changes ("make the sky warmer", "move the title to the top") just like in a ChatGPT conversation.
+- The thumbnails are numbered, so the description can say "in the style of image 1" or "put the logo from image 2 on a banner". Each reference adds roughly a cent to the picture. References are scaled to 1280 px before they're sent.
+
+**Settings** sit folded at the bottom of the panel (**Settings & API key**), so the description, reference images and Generate come first. The panel has no style buttons: describe the look you want in your own words ("a watercolor of…", "a 3D render of…").
+
+**Options:**
+- **Model**: *Flare* (fast, the one ChatGPT uses by default) or *Sunburst* (more precise, slower; best for careful edits with references).
+- **Quality**: Draft, Standard, High (the default) or Best. Each choice shows about what one picture costs at the current size (High is about 10¢ for a portrait picture, Standard about 2¢, Best about 40¢). Standard looks noticeably flatter, so v0.12 moves an old Standard setting up to High once; you can switch back. Pictures are 1536 px on the long side, or 2048 px with *Larger pictures*.
+- **Writing model**: the text model that writes the detailed prompt before each picture. *GPT-6 Sol* is recommended; *GPT-6 Luna* is cheapest.
+- **Transparent background** makes PNGs with no background, for graphics and cut-outs.
+- The first picture of each Generate goes straight into your design (or fills the selected photo frame); turn that off with *Put each new picture in my design*. Every picture also stays under **Your pictures** with **Add**, **Background** and **Refine**.
+- **This month** in the panel adds up what your pictures cost (from OpenAI's token counts when it sends them, otherwise Oholio Design's estimate). OpenAI's [usage page](https://platform.openai.com/usage) has the official total.
+- The key is stored only on this Mac, in a private file in Oholio Design's app data, and is shared by all profiles. **Change key** replaces it and **Remove key** deletes it.
+- If something's missing (verification, credit, a mistyped key) or OpenAI's safety filter turns a prompt down, the panel says so in plain words.
+
+Pictures you make are yours to use in church and client work under OpenAI's terms. Your description and reference images go to OpenAI to make the picture.
+
+## Photos: free photos from Unsplash and Pixabay
+
+The **Photos** panel searches **Unsplash** and **Pixabay** together. **Click** a photo to put it on the artboard (it fills the selected empty photo frame), or **drag** it onto the canvas or into any photo frame: while you hover a frame, it lights up and shows the photo inside it, and letting go fills it. Before you search, it shows popular photos and a few starting words (Worship, Church, Cross, Bible, Sunrise…).
+
+- Filters: **All / Unsplash / Pixabay**, **Photos / Illustrations / Vectors** (illustrations and vectors come from Pixabay), and **shape** (landscape, portrait, square).
+- Each photo's layer is named after the photographer (for example *Photo by Ana Ruiz · Unsplash*), so you always know where it came from.
+- Photos are downloaded at full size only when you use them: up to 2400 px wide from Unsplash, up to 1280 px from Pixabay (Pixabay's limit for free keys). For large prints, Unsplash photos are the better pick.
+
+**Connect the libraries once** (free, about two minutes each). The first time, the Photos panel asks for the keys; after that, **API keys** at the bottom of the panel has an **Unsplash** and a **Pixabay** button to add or change each key (a green dot means it's connected):
+- **Unsplash:** open [unsplash.com/oauth/applications](https://unsplash.com/oauth/applications), sign up or log in, click **New Application**, accept the terms, name it "Oholio Design", and copy the **Access Key**. A new key allows 50 searches an hour, which is plenty for one person.
+- **Pixabay:** sign up at [pixabay.com](https://pixabay.com/accounts/register/), then open [pixabay.com/api/docs](https://pixabay.com/api/docs/). Your key is shown under **Parameters**, next to "key".
+
+Oholio Design checks each key when you save it. Keys are stored only on this Mac and are shared by all profiles.
+
+**Licenses:** both libraries' photos are free to use in designs, including commercially (church and client work), without asking or paying. Credit is appreciated but not required. Don't sell the photos on their own, unchanged, and take care with recognizable people, logos and trademarks in commercial work. See the [Unsplash License](https://unsplash.com/license) and the [Pixabay Content License](https://pixabay.com/service/license-summary/).
+
+## Photo frames: zoom and move the photo inside
+
+Fill a frame by dropping a photo on it: from Photos, Uploads or Finder, or **a photo that's already on the artboard**. Drag that photo with the Select tool over the frame: the photo fades back, the frame lights up with the photo inside, and letting go puts it in (the loose photo becomes the frame's photo, with its crop, erased areas, adjustments and effects; Alt-drag puts in a copy). Let go anywhere else and it just moves. Then, in the photo's **Design** tab under **Frame**:
+- **Photo zoom** makes the photo bigger or smaller inside the frame, from **Fit** (the whole photo shows) up to 600%. **Fill** snaps it back to cover the frame edge to edge.
+- **Move** (or double-click the frame) shows the whole photo faintly around the frame: drag to slide it, drag a round corner handle to resize it, and use the Zoom slider, Fill and Fit in the bar at the top. **Done** keeps it.
+- Resizing a frame keeps the photo's zoom.
+
+## Shapes: Design and Effects
+
+Select a shape and the panel on the right has two tabs:
+- **Design**: the shape type, corner radius (or points and sides), fill, border, and position.
+- **Effects**: the same effects photos have. **Add an effect** stacks blurs, film grain, halftone, color halftone, mosaic, oil paint, posterize, duotone, glitch, glow, emboss, retro VHS and the rest, each with its own settings, eye and order. Then **Shadow**, **Outer glow**, and **Blend** (blend mode, opacity and fade edges).
+
+The shape stays a shape: change its color, size or corners and the effects follow. Blurs soften the shape's outline too. PNG, JPG and PDF show it just as it looks on the canvas; in SVG a shape with effects goes out as a picture of itself, like a photo with effects. Converting it to a vector path (or double-clicking it to edit points) leaves the effects off, and Oholio Design says so; undo brings them back. **Convert to pixels** keeps the look, with the shadow and glow still adjustable.
+
+## Text: Design and Effects
+
+With the **Text** tool (T), click anywhere to add text, or click any text that's already there to edit it.
+
+Select text and the panel on the right has two tabs:
+- **Design**: the words, font, weight, size, alignment, color, letter spacing and line height, and **Create outlines** at the end.
+- **Effects**: **Style** (shadow, lift, outline, hollow, splice, echo, glitch, neon, background), **Shape** and **Text on a path**.
+
+**Shape** has *Curve* plus Illustrator-style warps: **Arc, Arc Lower, Arc Upper, Arch, Bulge, Shell Lower, Shell Upper, Flag, Wave, Fish, Rise, Fisheye, Inflate, Squeeze** and **Twist**, each with **Bend**, **Horizontal distortion** and **Vertical distortion**. Warped text stays editable. Warps use the font's real letter shapes, so they work with Oholio Design's fonts, Satoshi and the fonts installed on your Mac.
+
+**Text on a path**: run words around a **Circle** (or **Circle, bottom** for the lower half of a badge), along a **Wave**, or over a **Rainbow** arc, with **Size**, **Position/Turn** and **Flip**. For your own line, draw it with the Pen or Pencil, select it together with some text, and choose **Put text on path** (in the panel, the right-click menu, or **My path** in the Text panel). A dashed line shows the path while the text is selected.
+
+**Create outlines** turns text into vector shapes using the font's own outlines, so the letters keep their shape and have a quarter to a sixth of the points the old traced conversion made. Points are only combined on straight edges and smooth curves, where the difference is a fraction of a pixel; corners always stay. Curved, warped and path text keep their shape. The same conversion is used by Vector › Convert to vector and the right-click menu. Pathfinder results are tidied the same way.
+
+## Text presets
+
+The **Text** panel has a heading, subheading, body text and a small spaced-out label, then **Text on a path**, **Font combinations** and **Shaped and styled**. The combinations follow a few type habits: big display type set tight, small all-caps labels spaced wide, contrasting voices (serif with sans, script with caps, one family at two weights) and a clear size step between levels. There are twelve (Sermon series, Editorial, Big & bold, Script & caps, Modern minimal, Poster, Classic, Scripture, Friendly, Worship night, Elegant, Announcement), each added as a group you can edit. Previews sit on light grey with dark ink.
+
+## Elements and icons
+
+The **Elements** panel works like Photos: search at the top, then categories with a peek at each. Click a category (or **See all**) to open it:
+- **Shapes** (28: squares, circles, polygons, stars, diamond, ring, half and quarter circles, chevron, cloud, moon, shield, tag, burst…), **Lines & arrows** (14), **Graphics** (19), **Faith** (cross variants, crown, dove, flame, fish, church, open book, candle, Bethlehem star, glory rays), **Icons**, **Photo frames**, **Gradients** and **Fade overlays**.
+- Click to add, or drag a shape or icon onto the canvas.
+- **Icons** searches 100,000+ free icons from sets that need no credit and allow commercial use (Material Design, Phosphor, Tabler, Lucide, Fluent, Carbon, Heroicons, Bootstrap, Icons8's Line Awesome and Windows 10 sets, and more), through Iconify's free API. Each icon comes in as an editable vector you can recolor. Icons8's own icon search needs a paid API key, which is why Oholio Design uses these open sets instead. Icons need an internet connection.
+
+## QR codes
+
+**QR code** in the left menu makes a code for a **Link**, **Text**, **Email**, **Phone** number or **Wi-Fi** login, with a live preview. Choose **Classic**, **Rounded** or **Dots**, the code and background colors (or a transparent background), the margin and the damage tolerance, then **Add to design**. It's a crisp vector, so it prints sharp at any size. Select a QR code later and **Edit QR code** changes it in place. Dark on light scans best; test it with your phone before printing.
+
+## Custom sizes in pixels, inches or feet
+
+**Custom size** (on Home), **Create a template › Start from scratch › Custom** and **Resize › Custom** take a width and height in **px**, **in** or **ft**.
+
+- Inches and feet are turned into pixels at a **resolution**: 300 ppi for print (the default for inches), 100 ppi for banners (the default for feet), or 72, 150 or 200 ppi. Oholio Design remembers your choice.
+- The artboard keeps that resolution, so PDFs come out at the real size (a 2 × 6 ft banner exports as a 2 × 6 ft PDF page), and **Print resolution** in the Artboard panel shows it.
+- Very large prints get a lower resolution so Oholio Design stays quick. A design is kept under 12,000 px on its longest side and about 64 megapixels in total. A 10 × 20 ft banner, for example, uses 47 ppi, which is fine for something seen from across a room. Oholio Design says when it does this.
+
+## Fonts
+
+- **Every font installed on your Mac** shows up in the font menu under "On this computer", searchable and previewed in its own face.
+- **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
+- 29 open-license design fonts ship inside the app, so designs look the same on any computer.
+
+## What's new in v0.13
+
+- **Oholio Design** is Oholi's new name. It downloads from its own page (via GitHub) and updates itself: a notice at the bottom right on launch, and **Check for updates** under your profile picture.
+- **Designs in iCloud Drive**: designs, templates and uploads move together to **iCloud Drive › Oholio Designs** (one click the first time, or profile picture › **Design storage…**).
+- **Uploads in every design**: every picture you upload is kept in **Uploads** for all your designs, newest first, with search, **Load more**, and right-click to remove one. The same picture uploaded twice is kept once.
+- **Text boxes like Canva**: the round corners make the letters bigger or smaller with the box; the bars on the sides make the box wider or narrower while the letters keep their size and the lines wrap. **Text box › Fit to text** goes back to a box as wide as its text.
+- **Lists**: bullets (round, hollow, square, dash, check, arrow), numbers (1. and 1)), roman numerals (I. and i.) and letters (A. and a.), with **Start at** for numbered lists. Tab moves a line in a level and Shift+Tab back (levels change the marker: • ◦ ▪, 1. a. i.); Enter keeps the level. ⇧⌘8 and ⇧⌘7 turn bullets and numbers on and off.
+- **Formatting**: **Bold** (⌘B), *Italic* (⌘I), Underline (⌘U), Strikethrough (⇧⌘X), Uppercase, and **Justify** alongside left, center and right.
+- **Typing on the canvas**: straight text is edited right where it is, with a cursor where you click, drag to select, double-click for a word and triple-click for a line. Clicking text that's already selected starts editing it. Curved, warped and path text still use the floating box.
+- **Load more** replaces *See all*: at the bottom of Your designs on Home, and under each category in Elements.
+
+
+- **Effects for shapes**: shapes have **Design** and **Effects** tabs. Effects has everything photos have: the effect stack (blur, grain, halftone, glitch…), shadow, outer glow, blend mode, opacity and fade.
+- **Drag a photo from the artboard into a frame**: it previews inside the frame while you hover, and letting go fills the frame.
+- **Name your design first**: picking a size asks for a name, and the artboard is named the same (still editable in the Artboard panel).
+- **The Text tool edits text you click**: with the Text tool, clicking existing text opens it for typing. Clicking empty space adds new text. (Before, the text box closed as soon as it opened.)
+- **Picking a size asks how to start**: *Start from scratch* or *Start with a template* (your templates for that size, by category). With none, it says *No templates available. Start from scratch.*
+- **Create a template is one simple window**: pick the size and the category (or make a new category right there), then design it. *Upload a design* is gone.
+- **AI Image writes a detailed prompt first, like ChatGPT does.** Your description (and reference images, and what you asked just before, so "make it warmer" works) goes to OpenAI's text model, which writes the full prompt: subject, setting, framing, lighting, colors and mood. Then GPT Image draws it. About 1¢ more per Generate. *The prompt Oholi wrote* shows under the panel, with *Edit it as my description* to change it by hand.
+- **Pictures default to High quality** (an old Standard setting moves up once).
+- **AI Image › Settings › Writing model** picks the text model that writes those prompts.
+
+## What was new in v0.11
+
+- **Photos into frames**: drag a photo from Photos (or Uploads, or Finder) onto a frame and it lights up with the photo previewed inside; let go to fill it. Then zoom the photo bigger or smaller in the frame, Fit or Fill it, or drag it around. Clicking a photo in Photos puts it on the artboard; the photographer link and Background button are gone from the cards.
+- **Text has Design and Effects tabs**, with **15 Illustrator-style warps** (Arc, Bulge, Flag, Wave, Fisheye, Twist…), **text on a path** (circle, wave, rainbow or your own line) and **Create outlines** at the end of Design.
+- **Cleaner vectors**: Create outlines and Convert to vector use the font's real letter shapes instead of tracing a picture of them, with a quarter to a sixth of the points.
+- **New text presets**: twelve font combinations and eight shaped and styled looks, on light grey cards.
+- **Elements, reorganized**: categories you open one at a time, many more shapes, lines, graphics and faith symbols, and **free icons**.
+- **QR code maker** in the left menu.
+- **Your designs**: tick several and move them to a folder or delete them together.
+- **AI Image**: settings and the API key fold away at the bottom; the style buttons are gone.
+- **Built-in templates are gone.** Templates is now just yours.
+
+## What was new in v0.10
+
+- **A new look: minimal and glassy.** No more gradients: one solid brand blue, quiet neutral backgrounds, and frosted-glass panels, menus, dialogs and toasts, in light and dark mode. In the editor, the side panels and canvas float as rounded cards.
+- **Home puts your designs first.** A big "Welcome" headline with search beside it, a scrolling strip of sizes (each drawn at its real shape, with arrows to scroll), then large cards of your designs.
+
+## What was new in v0.9
+
+- **AI Image is OpenAI only now** (GPT Image 2.5); the Draw Things and Ollama options are gone.
+- **Reference images**: add up to 8 pictures (files, your selection, the artboard, or a picture you just made with **Refine**) and the AI reads them like ChatGPT does with attached pictures.
+
+## What was new in v0.8
+
+- **AI Image can use OpenAI's GPT Image 2.5**, the model behind ChatGPT's pictures, with your own API key: pick Flare or Sunburst and a quality, see the cost per picture, keep a running total for the month, and make transparent PNGs.
+
+## What's new in v0.7.1
+
+- **Export shows a preview card for every artboard** with a checkbox, plus **Select all**. PDFs can be **one PDF** with a page per artboard or **separate PDFs**.
+- The bottom of **Photos** is now just **API keys**: an Unsplash and a Pixabay button to add or change each key.
+
+## What's new in v0.7
+
+- **Photos** now searches **Unsplash and Pixabay**: free photos, illustrations and vectors you can click, drag or drop into frames. The old generated backgrounds are gone from the panel, and photo frames live in Elements.
+- **Custom sizes in px, inches or feet**, with a print resolution, in Custom size, Create a template and Resize.
+- **AI Image opens Draw Things for you** in the background, asks for the fast settings the model is made for, and **puts the picture straight into your design**.
+
+## What was new in v0.6.2
+
+- **AI Image now runs through Draw Things**, because Ollama paused image generation. The panel shows which model Draw Things is using, and Ollama's "not currently supported" error now explains what happened and offers a one-click switch.
+- **Install Oholi.command** builds Oholi and puts it in Applications (added in 0.6.1).
+
+## What was new in v0.6
+
+- The home screen greets you by name.
+- **Upload a Design is rebuilt as Magic Layers**: text, shapes, lines, vector graphics, cut-out images, photo frames and an editable background. The text reader now ships inside Oholi, so it works with no extra install and no internet, in the desktop app and the web preview. HEIC, PDF and TIFF open on the Mac.
+- **AI Image** panel: free image generation on your Mac.
+
+## What was new in v0.5
+
+- **Profiles** with username and password; each person's designs, templates and settings stay in their profile.
+- **Create a Template** with two starts, *Start from scratch* and *Upload a Design* (image → editable template).
+- **Template editing mode**: Export becomes **Save Template** while you work on a template.
+- **Categories**: add (+), rename (pencil) and delete (–) categories; move any template between categories; delete built-in templates (and restore them).
+- A dashed **+ Create template** card ends every template list.
+- Darker, easier-to-see **⋯** on design cards.
+
+## What was new in v0.4.1
+
+**My templates**: save your own designs as reusable templates.
+
+## What was new in v0.4
+
+**A new home screen**, laid out like Canva's in Oholi's colors: a slim menu (Create, Home, Projects, Templates, and a Light/Dark switch), a big *What will you design today?* header with **Home** and **Templates** tabs and a search bar, and a row of **size circles** (Sermon slide, Quote post, Thumbnail, Story, Instagram, Portrait post, Facebook post, Cover, Bulletin, Flyer, Poster, Custom size). Below it is only *Continue designing*, your most recent designs.
+
+**Pick a size, then a template or a blank page.** Choosing a size (from a circle, Create, or Custom size) opens a chooser: *Start from scratch*, templates made for that size, and every other template rearranged to fit.
+
+**All-new templates**, styled after your examples (bold condensed type, editorial serifs, mono details, soft gradients, lime and black):
+- **Sermon Title** (1920 × 1080): Come Alive, Romans, Peace, Where Are We Going?
+- **Quote Post** (1200 × 1200): Love Is Patient, Grace & Effort, Be Still, First Step
+- **Thumbnails** (1920 × 1080): Podcast Episode, 5 Signs, Read the Bible, Worship Night
+- **Stories** (1080 × 1920): Youth Night, This Sunday, Week 09, Heart of the Father
+
+Their photo frames are ready for your pictures: drop a photo on one and its built-in look (duotone, grain, black and white) switches on.
+
+**Curvature tool** (K, in the Pen slot): select a path, choose Curve, then click the path to add a point and drag points to bend smooth curves. Double-click a point to switch between sharp and smooth; ⌫ deletes. Click empty canvas to draw a new smooth path (Enter finishes, click the first point to close). The **Pen** also edits a selected path: click the path to add a point, click a point to delete it.
+
+**Transparent gradients**: gradient colors have a Transparent swatch, and a **Transition point** slider moves where the colors meet. Elements › *Fade overlays* adds ready-made fades for text over photos.
+
+**The toolbar moved into the left menu.** Click **Tools** to open a slim vertical toolbar (it opens by default); like the other panels, opening another panel swaps it out.
+
+New bundled fonts: Instrument Serif, Big Shoulders Display, Space Mono and Syne.
+
+## What was new in v0.3
+
+**Your designs and folders**: autosave, recent designs on the home screen, folders you organize by dragging (see above).
+
+**Export** (⌘E) shows every artboard as a preview card with a checkbox. Tick the ones you want, or **Select all**; Oholi remembers your picks while the design is open. Several images download into a folder you choose, one file per artboard, named after the design and artboard.
+
+**PDF export**: Export › PDF, or File › Export as PDF (⌥⌘P). With more than one artboard ticked, choose **One PDF** (a page per artboard, in order) or **Separate PDFs** (one file per artboard). *Print* is 300 ppi and lossless; *Standard* is 150 ppi and smaller. Page size comes from the artboard's print resolution (set it in the Artboard panel: the Flyer, Half-letter and Poster presets are already 300 or 200 ppi).
+
+**Rulers, grid and guides** (File menu, under Rulers & guides)
+- Rulers (⇧⌘R) measure from the artboard's top-left corner and highlight the selection.
+- Drag from a ruler onto the artboard to make a guide; drag a guide back onto a ruler to remove it. *Add guide…* adds exact positions, center lines, thirds or margins.
+- Grid (⌘'), with *Grid settings…* for the square size.
+- Moving layers snaps to guides and the grid (*Snap to grid and guides*). *Lock guides* keeps them from moving.
+
+**Resize makes new designs**: Resize lets you pick one or more sizes. Each becomes a new design in Your designs, resized to fit: backgrounds cover the new size, edge-to-edge bands stretch, and headlines grow into the extra space. The original stays as it is.
+
+**Vector**
+- **Clip a photo with a shape** (⌘7): select a photo and a shape, vector or text, then Clip. The shape becomes the photo's frame (double-click to reposition the photo inside it). Release it with ⌥⌘7. A shape on its own becomes an empty photo frame.
+- **Simplify path**: fewer anchor points with a live before/after count; *Smoothness* turns corners into curves; *Straight lines only* for a polygon look.
+- **No fill**: shapes and paths can have a transparent fill. Oholi adds a border when needed so the shape stays visible. Traced art can switch to outlines, and text has a transparent-fill (outline only) swatch.
+
+**Photos: Design · Adjust · Effect tabs**
+- *Design*: crop, frame, **Remove background** (AI Cutout, Color Cutout, a **Wand that erases or restores** whole sections, Erase/Restore brushes), a **Brush** section to paint on the photo, Image Trace, position and size.
+- *Adjust*: Looks, light and color sliders.
+- *Effect*: **Add an effect**: Gaussian, motion and zoom blur, tilt-shift, film grain, halftone, color halftone, mosaic, pointillize, crystallize, oil paint, cutout, pencil sketch, duotone, posterize, stamp, glitch, glow, emboss, sharpen and retro VHS. Effects stack, can be hidden or reordered, and never change the original photo. Also **Shadow**, **Outer glow** and **Blend** (mode, opacity, fade edges).
+
+## What was new in v0.2
+
+**Brand and interface**
+- Renamed to Oholi with the new logo and palette (#5465FF, #788BFF, #9BB1FF, #BFD7FF), light and dark themes
+- Canva-style labeled panels on the left: Design, Elements, Text, Photos, Uploads, Vector, Brand, Projects
+- A compact floating tool dock with each tool's name under it. Related tools share a slot; hold or click an active slot to switch (Select/Direct, Pen/Pencil, Brush/Eraser/Restore)
+
+**Photos**
+- **Crop** with Free, Original, 1:1, 4:5, 3:2, 16:9 and 9:16 (double-click a photo, or press C)
+- **Frames**: circle, rounded, arch, pill, heart, star, hexagon, diamond, blob. Drop a photo onto a frame to fill it; crop to reposition it inside
+- **Blend**: all 16 blend modes plus opacity, and **Fade edges** (bottom, top, left, right, or all edges)
+- New adjustments: Temperature and Vignette, plus three new Looks
+- Procedural backgrounds: brand blue mesh, sunrise, clouds, starry night, bokeh, paper and more
+
+**Brushes**
+- Round, Airbrush, Marker, Pencil, Calligraphy, Highlighter, Spray and Chalk
+- Size, hardness, opacity, flow, smoothing and pen pressure. Each brush remembers its own settings
+
+**Selection and grouping**
+- Shift-click or drag a box to select several layers; ⌘-click selects a single layer inside a group
+- Group / Ungroup (⌘G / ⇧⌘G), with collapsible groups in the Layers panel
+- Move, resize and rotate several layers at once; align to the artboard or to the selection; distribute
+
+**Artboards**
+- Several artboards in one design (Artboard tool, ⇧O), each with its own size and background
+- Export one artboard or all of them at once; resize into a new artboard copy
+
+**Vector (Illustrator-style)**
+- **Image Trace** with presets: Auto color, Logo, Black and white, Silhouette, 3/6/16 colors, Shades of gray, Photo. Adjust colors, paths and noise with a live preview
+- **Pen** (P) for corners and curves, **Pencil** (N) for freehand paths that become smooth vectors
+- **Direct Selection** (A): drag anchor points and handles, double-click a point to make it smooth or sharp, delete points
+- **Pathfinder**: Unite, Minus front, Intersect, Exclude
+- Convert shapes and text to vector outlines; Recolor traced art (or apply your Brand Kit colors); split colors into a group
+- Vector graphics in Elements: wave, blob, badge, banner, speech bubble, cross, heart, sparkle
+- **SVG export**
+
+Everything from v0.1 is still here: layers, masks, AI Cutout, Color Cutout, Wand eraser, text effects, curved text, templates, Brand Kit, undo history, PNG/JPG/WebP export.
+
+## How it's built
+
+| Piece | Where |
+| --- | --- |
+| Mac app shell, menus, file dialogs, design library files, Satoshi download, AI Cutout | `main.js`, `preload.js` |
+| Your designs: autosave, folders, home dashboard | `src/js/library.js`, `src/js/ui.js` |
+| Photo panel tabs, background remover, FX menu | `src/js/photo.js` |
+| Image effects (FX), shadow and glow | `src/js/fx.js` |
+| Rulers, grid, guides | `src/js/guides.js` |
+| Resize to new designs | `src/js/resize.js` |
+| PDF export | `src/js/pdf.js` |
+| Interface and styles | `src/index.html`, `src/styles.css`, `src/js/ui.js` |
+| Document model: artboards, layers, groups, undo | `src/js/model.js` |
+| Rendering: crop, frames, fades, adjustments, photo and shape effects | `src/js/render.js` |
+| Brush engine | `src/js/brushes.js` |
+| Vector tools, Image Trace, Pathfinder, clipping, Simplify, SVG | `src/js/vector.js` |
+| Letter outlines, warps, text on a path, Create outlines | `src/js/textshape.js` |
+| Text panel and text inspector (Design and Effects) | `src/js/textui.js` |
+| Elements panel and icons | `src/js/elements.js` |
+| QR codes | `src/js/qr.js` |
+| Tools and keyboard shortcuts | `src/js/tools.js` |
+| Fonts and the font menu | `src/js/fonts.js` |
+| Size presets, text presets, backgrounds | `src/js/templates.js` |
+| Template categories, Create a Template, the start chooser, template editing | `src/js/catalog.js` |
+| AI Image panel (OpenAI GPT Image 2.5, the prompt writer, reference images) | `src/js/ai.js` |
+| Photos panel (Unsplash, Pixabay) | `src/js/stock.js` |
+| Profiles and sign-in | `src/js/profiles.js` |
+| Uploads library and panel | `src/js/uploads.js`, `main.js` (`uploads`) |
+| Updates and design storage (iCloud Drive) | `src/js/system.js`, `main.js` (`update`, `storage`) |
+| Text layout: wrapping, lists, alignment | `src/js/model.js` (`layoutTextLines`) |
+| Editing text on the canvas (cursor, selection, Tab levels) | `src/js/tools.js` (`TextEd`) |
+| Download page | `docs/index.html` (GitHub Pages) |
+| Build and release on GitHub | `.github/workflows/release.yml`, `RELEASE_NOTES.md` |
+| Open, save, export, clipboard | `src/js/io.js` |
+
+The editor is plain JavaScript with no build step: edit a file in `src/`, then choose View › Reload (⌘R) in the Oholio Design window.
+
+`npm run web` builds `dist-web/oholi-preview.html`, a single-file browser version for quick previews. It does everything except AI Cutout, AI Image and reading installed fonts. It keeps designs in the browser's storage instead of files.
+
+## Licensing notes
+
+- **AI Cutout** uses `@imgly/background-removal-node` (AGPL-3.0). Fine for your own and in-house use. Before selling Oholio Design or giving it to others, buy IMG.LY's commercial license or swap in a permissively licensed model such as BiRefNet (MIT). The swap only touches the `remove-bg` handler in `main.js`.
+- **Image Trace** uses imagetracer.js (public domain). **Pathfinder** uses paper.js (MIT).
+- **Letter outlines** (warps, Create outlines) use fontkit (MIT), bundled for the browser in `src/vendor/fontkit.min.js`. **QR codes** use qrcode-generator (MIT). Licenses are next to each file in `src/vendor`.
+- **Icons** come from Iconify's public API, limited to sets licensed MIT, Apache 2.0 or ISC (no credit required, commercial use allowed).
+- **AI Image** talks to OpenAI with your own API key; pictures are yours to use under OpenAI's terms. Your description and reference images go to OpenAI only when you press Generate.
+- Bundled fonts are SIL Open Font License, packaged from Fontsource. Satoshi is downloaded from Fontshare under the ITF Free Font License and isn't redistributed in this project.
+
+## Ideas for what's next
+
+Selection tools (marquee, lasso) · clone and healing brush · gradient text · vector PDF with live text · bleed and crop marks · AI object eraser and generative fill · icon recoloring presets.

@@ -1,0 +1,108 @@
+{
+  "name": "oholio-design",
+  "productName": "Oholio Design",
+  "version": "0.13.0",
+  "description": "Oholio Design is a desktop design studio: photo editing, layout and vector tools in one place.",
+  "main": "main.js",
+  "author": "MJ Designs",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac --publish never",
+    "web": "node scripts/build-web.mjs"
+  },
+  "dependencies": {
+    "@imgly/background-removal-node": "1.4.5"
+  },
+  "devDependencies": {
+    "electron": "^44.5.1",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "media.mjdesigns.oholiodesign",
+    "productName": "Oholio Design",
+    "copyright": "© 2026 MJ Designs",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "build/icon.png",
+      "src/**/*",
+      "!**/*.map",
+      "!**/node_modules/onnxruntime-node/bin/napi-v3/linux/**",
+      "!**/node_modules/onnxruntime-node/bin/napi-v3/win32/**",
+      "!**/node_modules/onnxruntime-node/bin/napi-v3/darwin/x64/**"
+    ],
+    "asarUnpack": [
+      "node_modules/@imgly/**",
+      "node_modules/onnxruntime-node/**",
+      "node_modules/sharp/**"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "oholi",
+        "name": "Oholio Design Project",
+        "role": "Editor",
+        "icon": "build/icon.png"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Oholio-Design-Mac.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "darkModeSupport": true,
+      "minimumSystemVersion": "12.0"
+    },
+    "npmRebuild": false,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "mjdesigns-dev",
+        "repo": "oholio-design",
+        "releaseType": "release"
+      }
+    ],
+    "dmg": {
+      "title": "Oholio Design",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 390,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 380
+      }
+    }
+  },
+  "homepage": "https://mjdesigns-dev.github.io/oholio-design/"
+}
