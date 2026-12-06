@@ -40,11 +40,11 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 660,
     title: APP_NAME,
-    backgroundColor: '#f3f5fc',
+    backgroundColor: '#f4f5f8',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     autoHideMenuBar: !isMac,
     trafficLightPosition: { x: 18, y: 20 },
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    icon: path.join(__dirname, 'build', isMac ? 'icon.png' : 'icon-win.png'),
     show: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
@@ -870,7 +870,7 @@ ipcMain.handle('update', async (e, req = {}) => {
    and its own index, thumbnails, templates and uploads.
    Passwords are stored only as salted scrypt hashes. The first profile keeps the designs made before profiles existed. */
 const PROFILES_FILE = () => path.join(app.getPath('userData'), 'profiles.json');
-const PROFILE_COLORS = ['#5465ff', '#3f4ff0', '#788bff', '#2b34b8', '#6d5efc', '#9bb1ff'];
+const PROFILE_COLORS = ['#08875a', '#03604a', '#12b47a', '#04573b', '#038d6e', '#2fbf86'];
 let profilesDB = null;
 let activeProfile = null;
 let autoSignInChecked = false;
@@ -884,6 +884,12 @@ async function profilesLoad() {
   let fixed = false;
   for (const p of profilesDB.profiles) for (const k of ['data', 'dir']) {
     if (typeof p[k] === 'string' && p[k].startsWith(old) && old !== now) { p[k] = now + p[k].slice(old.length); fixed = true; }
+  }
+  // profile pictures made with the old blue colors take the matching green
+  const OLD_COLORS = ['#5465ff', '#3f4ff0', '#788bff', '#2b34b8', '#6d5efc', '#9bb1ff'];
+  for (const p of profilesDB.profiles) {
+    const i = OLD_COLORS.indexOf(String(p.color || '').toLowerCase());
+    if (i >= 0) { p.color = PROFILE_COLORS[i]; fixed = true; }
   }
   if (fixed) await profilesWrite();
   return profilesDB;

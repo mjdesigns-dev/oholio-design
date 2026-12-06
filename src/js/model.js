@@ -14,11 +14,11 @@ const EFFECTS = {
   lift: { label: 'Lift', intensity: 50 },
   outline: { label: 'Outline', color: '#14120f', thickness: 8 },
   hollow: { label: 'Hollow', thickness: 4 },
-  splice: { label: 'Splice', color: '#9bb1ff', thickness: 4, distance: 10, angle: 45 },
+  splice: { label: 'Splice', color: '#5fe0a8', thickness: 4, distance: 10, angle: 45 },
   echo: { label: 'Echo', color: '', distance: 14, angle: 45 },
   glitch: { label: 'Glitch', offset: 5, color1: '#00e1ff', color2: '#ff2bd1' },
   neon: { label: 'Neon', intensity: 60 },
-  background: { label: 'Background', color: '#5465ff', roundness: 45, spread: 30, opacity: 100 },
+  background: { label: 'Background', color: '#08875a', roundness: 45, spread: 30, opacity: 100 },
 };
 function effectDefaults(type) {
   const { label, ...rest } = EFFECTS[type] || EFFECTS.none;
@@ -58,13 +58,13 @@ const App = {
   hoverId: null,
   artboardSelected: false,
   opts: {
-    brush: { type: 'round', size: 24, hardness: 85, opacity: 100, flow: 100, smoothing: 35, pressure: true, color: '#5465ff' },
+    brush: { type: 'round', size: 24, hardness: 85, opacity: 100, flow: 100, smoothing: 35, pressure: true, color: '#08875a' },
     eraser: { type: 'round', size: 48, hardness: 70, opacity: 100, flow: 100, smoothing: 20, pressure: true },
     restore: { type: 'round', size: 48, hardness: 70, opacity: 100, flow: 100, smoothing: 20, pressure: true },
     wand: { tolerance: 36, contiguous: true, mode: 'erase' },
     shape: { kind: 'rect' },
     pen: { stroke: '#14173a', strokeWidth: 4, fill: null },
-    pencil: { stroke: '#5465ff', strokeWidth: 6, smoothing: 60 },
+    pencil: { stroke: '#08875a', strokeWidth: 6, smoothing: 60 },
     snap: true,
   },
   dirty: false,
@@ -150,7 +150,7 @@ function makeShapeLayer(kind = 'rect', props = {}) {
   const L = baseLayer('shape', (SHAPE_KINDS.find((k) => k[0] === kind) || ['', 'Shape'])[1]);
   Object.assign(L, {
     shape: kind,
-    fill: { type: 'solid', color: '#788bff', color2: '#5465ff', angle: 90 },
+    fill: { type: 'solid', color: '#12b47a', color2: '#08875a', angle: 90 },
     stroke: '#14173a', strokeWidth: 0, radius: 0, points: 5, sides: 6,
     w: 320, h: kind === 'line' ? 12 : 320,
   });
@@ -169,13 +169,13 @@ function framePlaceholderCanvas() {
   const c = newCanvas(800, 800);
   const x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 800, 800);
-  g.addColorStop(0, '#e9edff'); g.addColorStop(1, '#d4defe');
+  g.addColorStop(0, '#ecfbf3'); g.addColorStop(1, '#d3f3e3');
   x.fillStyle = g; x.fillRect(0, 0, 800, 800);
-  x.strokeStyle = '#9bb1ff'; x.lineWidth = 10; x.lineJoin = 'round'; x.lineCap = 'round';
+  x.strokeStyle = '#5fe0a8'; x.lineWidth = 10; x.lineJoin = 'round'; x.lineCap = 'round';
   x.strokeRect(300, 320, 200, 150);
   x.beginPath(); x.moveTo(305, 450); x.lineTo(370, 390); x.lineTo(420, 435); x.lineTo(450, 408); x.lineTo(495, 450); x.stroke();
   x.beginPath(); x.arc(450, 365, 15, 0, Math.PI * 2); x.stroke();
-  x.fillStyle = '#788bff'; x.font = '600 34px Satoshi, "Plus Jakarta Sans", system-ui, sans-serif'; x.textAlign = 'center';
+  x.fillStyle = '#12b47a'; x.font = '600 34px Satoshi, "Plus Jakarta Sans", system-ui, sans-serif'; x.textAlign = 'center';
   x.fillText('Drop a photo here', 400, 540);
   return c;
 }

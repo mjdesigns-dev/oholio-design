@@ -192,6 +192,12 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.14
+
+- **A new logo**: the green pen. It's the app icon on Mac and Windows, and it's on the sign-in screen, the home screen, the top bar, the update notice and the download page.
+- **A new green look**, taken from the logo, in light and dark mode: **#08875A** (main green: buttons, selections, highlights), **#12B47A** (bright green), **#5FE0A8** (mint: hover outlines) and **#BDF5DA** (light mint).
+- Profile pictures in the old blues switch to the matching greens by themselves. New shapes, the brush, text effects, the **Oholio green** background and the Brand Kit's starting colors use the greens too. A Brand Kit you've already changed keeps your colors.
+
 ## What's new in v0.13.2
 
 - **Lists as you type**, like Word and Canva. While typing in a text box, start a line with **-** or **\*** and a space for bullets, **1.** or **1)** for numbers, **a.** or **A.** for letters, **i.** or **I.** for roman numerals (also **--** for dashes, **>** for arrows, **[]** for checkmarks). **Enter** starts the next item; **Enter** on an empty item ends the list (or steps an indented item back out). **Tab** and **Shift+Tab** move an item in and out a level.

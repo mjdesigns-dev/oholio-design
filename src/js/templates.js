@@ -140,7 +140,7 @@ function noiseCanvas(w, h, scale, octaves, seed, colorFn) {
   return out;
 }
 const BACKGROUNDS = [
-  { id: 'brand', label: 'Oholio blue', make: (w, h) => grain(meshBackground(w, h, '#e9eeff', [['#5465ff', 0.6, 0.85], ['#788bff', 0.55, 0.7], ['#bfd7ff', 0.6, 0.9], ['#9bb1ff', 0.5, 0.8], ['#ffffff', 0.35, 0.7]], 4), 6, 1) },
+  { id: 'brand', label: 'Oholio green', make: (w, h) => grain(meshBackground(w, h, '#e9fbf2', [['#08875a', 0.6, 0.85], ['#12b47a', 0.55, 0.7], ['#bdf5da', 0.6, 0.9], ['#5fe0a8', 0.5, 0.8], ['#ffffff', 0.35, 0.7]], 4), 6, 1) },
   { id: 'deep', label: 'Deep blue', make: (w, h) => grain(meshBackground(w, h, '#0f1240', [['#5465ff', 0.6, 0.65], ['#2a2f8f', 0.5, 0.8], ['#788bff', 0.35, 0.4], ['#070a26', 0.5, 0.8]], 9), 8, 2) },
   { id: 'sunrise', label: 'Sunrise', make: (w, h) => { const c = meshBackground(w, h, '#f6c58e', [['#ff8f6b', 0.6, 0.7], ['#ffe2a8', 0.5, 0.9], ['#a98cf0', 0.55, 0.55], ['#fff4dd', 0.3, 0.8]], 21); return grain(c, 5, 3); } },
   { id: 'lavender', label: 'Lavender haze', make: (w, h) => grain(meshBackground(w, h, '#f1ecff', [['#c9b8ff', 0.6, 0.8], ['#bfd7ff', 0.55, 0.85], ['#ffd6ec', 0.45, 0.6], ['#ffffff', 0.4, 0.8]], 33), 5, 4) },

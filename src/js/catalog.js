@@ -364,7 +364,7 @@ const WIREFRAMES = {
     <path class="wf-cursor" d="M168 112l14 7-6 2-2 6z"/>
   </svg>`,
   template: `<svg class="wf" viewBox="0 0 240 160" aria-hidden="true">
-    <defs><linearGradient id="wft" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5465ff"/><stop offset="1" stop-color="#bfd7ff"/></linearGradient></defs>
+    <defs><linearGradient id="wft" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#08875a"/><stop offset="1" stop-color="#bdf5da"/></linearGradient></defs>
     <rect class="wf-board" x="24" y="22" width="66" height="96" rx="8" opacity=".55"/>
     <rect class="wf-board" x="150" y="22" width="66" height="96" rx="8" opacity=".55"/>
     <rect class="wf-board wf-pick" x="78" y="12" width="84" height="122" rx="10"/>

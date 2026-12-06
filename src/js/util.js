@@ -16,13 +16,13 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = isMac ? '⌘' : 'Ctrl+';
 
 /* Brand assets. The web build inlines these files as data URIs. */
+/* the green pen logo, and the greens taken from it */
 const BRAND = {
   mark: 'brand/logo-mark-ui.png',
-  white: 'brand/logo-white-ui.png',
   icon: 'brand/app-icon-128.png',
-  colors: { primary: '#5465ff', secondary: '#788bff', accent: '#9bb1ff', light: '#bfd7ff' },
+  colors: { primary: '#08875a', secondary: '#12b47a', accent: '#5fe0a8', light: '#bdf5da' },
 };
-const logoImg = (cls = 'logo-mark', white = false) => `<img class="${cls}" src="${white ? BRAND.white : BRAND.mark}" alt="" draggable="false">`;
+const logoImg = (cls = 'logo-mark') => `<img class="${cls}" src="${BRAND.mark}" alt="" draggable="false">`;
 
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);

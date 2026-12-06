@@ -82,8 +82,8 @@ const EL_FAITH = [
   elV('heartHand', 'Heart', null, { build: (r) => framePath(r, 'heart', 100, 90) }),
   elV('rays', 'Glory rays', rec((r) => { for (let i = 0; i < 24; i++) { const a = -Math.PI + (i / 23) * Math.PI; const w = 0.035; r.moveTo(50, 100); r.lineTo(50 + Math.cos(a - w) * 50, 100 + Math.sin(a - w) * 50); r.lineTo(50 + Math.cos(a + w) * 50, 100 + Math.sin(a + w) * 50); r.closePath(); } })),
 ];
-const EL_GRADIENTS = [['#5465ff', '#9bb1ff', 135], ['#788bff', '#bfd7ff', 180], ['#14173a', '#5465ff', 160], ['#ff8f6b', '#ffd27a', 90], ['#00c2a8', '#5465ff', 135], ['#ff5a8a', '#788bff', 135], ['#0f2027', '#2c5364', 135], ['#f6d365', '#fda085', 120], ['#a18cd1', '#fbc2eb', 120]];
-const EL_FADES = [['Fade up', 'transparent', '#14173a', 180, 45], ['Fade down', '#14173a', 'transparent', 180, 55], ['Brand glow', 'transparent', '#5465ff', 180, 40], ['Side fade', '#0c0d0b', 'transparent', 90, 50], ['Soft light', 'transparent', '#ffffff', 180, 50], ['Corner', '#5465ff', 'transparent', 135, 50]];
+const EL_GRADIENTS = [['#08875a', '#5fe0a8', 135], ['#12b47a', '#bdf5da', 180], ['#14173a', '#08875a', 160], ['#ff8f6b', '#ffd27a', 90], ['#00c2a8', '#08875a', 135], ['#ff5a8a', '#12b47a', 135], ['#0f2027', '#2c5364', 135], ['#f6d365', '#fda085', 120], ['#a18cd1', '#fbc2eb', 120]];
+const EL_FADES = [['Fade up', 'transparent', '#14173a', 180, 45], ['Fade down', '#14173a', 'transparent', 180, 55], ['Brand glow', 'transparent', '#08875a', 180, 40], ['Side fade', '#0c0d0b', 'transparent', 90, 50], ['Soft light', 'transparent', '#ffffff', 180, 50], ['Corner', '#08875a', 'transparent', 135, 50]];
 
 const EL_CATS = [
   { id: 'shapes', label: 'Shapes', items: () => EL_SHAPES },
