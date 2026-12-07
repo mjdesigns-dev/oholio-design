@@ -1,0 +1,80 @@
+# Temporary: checks how macOS 26 draws the app icon (old icns vs. the new .icon). Not part of releases.
+name: Icon test
+on:
+  push:
+    branches: [icon-test]
+permissions:
+  contents: write
+jobs:
+  icon:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - name: Versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun actool --version
+          which actool || true
+      - name: Compile the .icon the way electron-builder does
+        run: |
+          mkdir -p out/car
+          cp -R build/icon.icon /tmp/Icon.icon
+          actool /tmp/Icon.icon --compile out/car --output-format human-readable-text --notices --warnings --output-partial-info-plist out/car/info.plist --app-icon Icon --include-all-app-icons --accent-color AccentColor --enable-on-demand-resources NO --development-region en --target-device mac --minimum-deployment-target 26.0 --platform macosx 2>&1 | tee out/actool.log
+          ls -la out/car
+      - name: Make test apps
+        run: |
+          mkicns() {
+            set=/tmp/$(basename "$2" .icns).iconset; mkdir -p "$set"
+            for s in 16 32 128 256 512; do
+              sips -z $s $s "$1" --out "$set/icon_${s}x${s}.png" >/dev/null
+              d=$((s*2)); sips -z $d $d "$1" --out "$set/icon_${s}x${s}@2x.png" >/dev/null
+            done
+            iconutil -c icns "$set" -o "$2"
+          }
+          mk() {
+            A="out/apps/$1.app/Contents"; mkdir -p "$A/MacOS" "$A/Resources"
+            printf '#!/bin/sh\n' > "$A/MacOS/t"; chmod +x "$A/MacOS/t"
+            cp "$2" "$A/Resources/icon.icns"
+            EXTRA=""
+            if [ -n "$3" ]; then cp "$3" "$A/Resources/Assets.car"; EXTRA="<key>CFBundleIconName</key><string>Icon</string>"; fi
+            cat > "$A/Info.plist" <<PL
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>t</string>
+          <key>CFBundleIdentifier</key><string>media.mjdesigns.icontest.$1</string>
+          <key>CFBundleName</key><string>$1</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleIconFile</key><string>icon.icns</string>
+          $EXTRA
+          <key>LSMinimumSystemVersion</key><string>12.0</string>
+          </dict></plist>
+          PL
+            /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "out/apps/$1.app" || true
+          }
+          mkicns icontest/old.png out/old.icns
+          mkicns icontest/squircle.png out/squircle.icns
+          mk Old out/old.icns ""
+          mk Squircle out/squircle.icns ""
+          mk NewIcon out/car/Icon.icns out/car/Assets.car
+          mk NewIcnsOnly out/car/Icon.icns ""
+      - name: Render how macOS draws them
+        run: |
+          for a in Old Squircle NewIcon NewIcnsOnly; do swift icontest/render.swift "$PWD/out/apps/$a.app" "$PWD/out/render-$a.png"; done
+      - name: Save results to the icon-test-out branch
+        if: always()
+        run: |
+          mkdir -p /tmp/res
+          cp out/render-*.png out/actool.log /tmp/res/ 2>/dev/null || true
+          cp out/car/Icon.icns out/car/Assets.car out/car/info.plist /tmp/res/ 2>/dev/null || true
+          sips -s format png out/car/Icon.icns --out /tmp/res/Icon-icns.png 2>/dev/null || true
+          (sw_vers; xcodebuild -version) > /tmp/res/versions.txt 2>&1
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan icon-test-out
+          git rm -rf -q .
+          cp /tmp/res/* .
+          git add -A
+          git commit -q -m "icon test results"
+          git push -f origin icon-test-out
