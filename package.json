@@ -1,7 +1,7 @@
 {
   "name": "oholio-design",
   "productName": "Oholio Design",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Oholio Design is a desktop design studio: photo editing, layout and vector tools in one place.",
   "main": "main.js",
   "author": "MJ Designs",
@@ -54,7 +54,7 @@
     ],
     "mac": {
       "category": "public.app-category.graphics-design",
-      "icon": "build/icon.png",
+      "icon": "build/icon.icon",
       "target": [
         {
           "target": "dmg",

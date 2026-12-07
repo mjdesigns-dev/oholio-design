@@ -192,6 +192,10 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.14.1
+
+- **The Mac icon looks right before the app is opened.** On macOS Tahoe, the green pen used to sit on a gray tile in the Dock and Finder until Oholio Design opened. The icon is now made in Apple's newest icon format (an Icon Composer file, `build/icon.icon`), so macOS draws it in its own shape everywhere, open or not. Older macOS versions get a matching icon made from the same file.
+
 ## What's new in v0.14
 
 - **A new logo**: the green pen. It's the app icon on Mac and Windows, and it's on the sign-in screen, the home screen, the top bar, the update notice and the download page.
@@ -412,6 +416,7 @@ Everything from v0.1 is still here: layers, masks, AI Cutout, Color Cutout, Wand
 | Editing text on the canvas (cursor, selection, Tab levels) | `src/js/tools.js` (`TextEd`) |
 | Download page | `index.html` and `docs/` (GitHub Pages, from the main branch) |
 | Build and release on GitHub | `.github/workflows/release.yml`, `RELEASE_NOTES.md` |
+| App icons | `build/icon.icon` (Mac, Icon Composer; built on macOS 26 with Xcode 26), `build/icon-win.png` (Windows), `build/icon.png` (when run from source) |
 | Open, save, export, clipboard | `src/js/io.js` |
 
 The editor is plain JavaScript with no build step: edit a file in `src/`, then choose View › Reload (⌘R) in the Oholio Design window.

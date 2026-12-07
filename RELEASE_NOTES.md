@@ -1,6 +1,4 @@
-- A new logo: the green pen
-- A new green look throughout the app, in light and dark mode, taken from the logo
-- The new logo on the app icon, the sign-in screen, the home screen, the update notice and the download page
-- Profile pictures, new shapes and the Brand Kit's starting colors use the new greens
+- The Mac app icon looks right before Oholio Design is opened: no more gray tile around it on macOS Tahoe
+- The icon is now made in Apple's newest icon format, so the Dock, Finder, Launchpad and Applications all show the green pen the same way, open or not
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

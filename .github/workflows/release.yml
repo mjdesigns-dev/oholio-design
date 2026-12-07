@@ -43,7 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          # macOS 26 has Xcode 26, which turns build/icon.icon into the icon macOS Tahoe draws without a gray tile
+          - os: macos-26
             target: --mac
           - os: windows-latest
             target: --win
@@ -66,6 +67,11 @@ jobs:
           test -f dist/Oholio-Design-Mac.dmg
           test -f dist/Oholio-Design-Mac.zip
           grep -q "Oholio-Design-Mac.zip" dist/latest-mac.yml
+          # the Tahoe icon must be in the app, or macOS shows it on a gray tile
+          APP="dist/mac-arm64/Oholio Design.app/Contents"
+          test -f "$APP/Resources/Assets.car"
+          test -f "$APP/Resources/icon.icns"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$APP/Info.plist")" = "Icon"
       - name: Check the Windows files
         if: runner.os == 'Windows'
         shell: bash

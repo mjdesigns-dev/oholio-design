@@ -1410,7 +1410,9 @@ app.whenReady().then(() => {
   const allowed = ['local-fonts', 'clipboard-sanitized-write'];
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed.includes(permission)));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.includes(permission));
-  if (isMac) app.dock?.setIcon?.(path.join(__dirname, 'build', 'icon.png'));
+  // The installed app uses the icon built into it (drawn by macOS in its own shape, so it matches before and after
+  // opening). Only a copy run from source swaps in the picture, since it has no built-in icon of its own.
+  if (isMac && !app.isPackaged) app.dock?.setIcon?.(path.join(__dirname, 'build', 'icon.png'));
   buildMenu();
   createWindow();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
