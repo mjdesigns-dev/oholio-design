@@ -39,8 +39,8 @@ function drawGrid(ctx) {
     const p0 = docToScreen(ab.x, ab.y), p1 = docToScreen(ab.x + ab.w, ab.y + ab.h);
     ctx.save();
     ctx.beginPath(); ctx.rect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y); ctx.clip();
-    const minor = dark ? 'rgba(95,224,168,0.16)' : 'rgba(8,135,90,0.13)';
-    const major = dark ? 'rgba(95,224,168,0.34)' : 'rgba(8,135,90,0.3)';
+    const minor = dark ? 'rgba(66,250,127,0.16)' : 'rgba(11,132,51,0.13)';
+    const major = dark ? 'rgba(66,250,127,0.34)' : 'rgba(11,132,51,0.3)';
     const x0 = Math.max(0, Math.floor((screenToDoc(0, 0).x - ab.x) / g)), x1 = Math.min(Math.ceil(ab.w / g), Math.ceil((screenToDoc(Stage.w, 0).x - ab.x) / g));
     const y0 = Math.max(0, Math.floor((screenToDoc(0, 0).y - ab.y) / g)), y1 = Math.min(Math.ceil(ab.h / g), Math.ceil((screenToDoc(0, Stage.h).y - ab.y) / g));
     for (const pass of [0, 1]) {
@@ -188,7 +188,7 @@ function drawRulers(ctx) {
   const z = App.view.zoom, A = AB();
   const dark = document.documentElement.dataset.resolvedTheme === 'dark';
   const bg = cssVar('--panel') || '#fff', bg2 = cssVar('--panel-2') || '#f5f7ff', line = cssVar('--line-2') || '#d6dbf1', ink = cssVar('--muted') || '#5b618e';
-  const accent = cssVar('--primary') || '#08875a';
+  const accent = cssVar('--primary') || '#0b8433';
   ctx.save();
   ctx.fillStyle = bg2;
   ctx.fillRect(0, 0, Stage.w, RULER); ctx.fillRect(0, 0, RULER, Stage.h);

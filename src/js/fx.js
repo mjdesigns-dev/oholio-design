@@ -243,7 +243,7 @@ const FX_TYPES = [
       if (p.color) { x.globalCompositeOperation = 'color'; x.globalAlpha = 0.85; x.drawImage(c, 0, 0); }
       return keepAlpha(o, c);
     } },
-  { id: 'duotone', cat: 'Artistic', label: 'Duotone', params: [PC('dark', 'Shadows', '#14173a'), PC('light', 'Highlights', '#5fe0a8'), P('mix', 'Intensity', 0, 100, 100, '%')],
+  { id: 'duotone', cat: 'Artistic', label: 'Duotone', params: [PC('dark', 'Shadows', '#14173a'), PC('light', 'Highlights', '#42fa7f'), P('mix', 'Intensity', 0, 100, 100, '%')],
     run: (c, p) => {
       const o = copyCanvas(c); const x = fx2d(o);
       const id = x.getImageData(0, 0, o.width, o.height); const d = id.data;
@@ -492,7 +492,7 @@ function colorHalftone(c, p) {
 
 /* ---------- layer effects for photos: drop shadow and outer glow ---------- */
 const SHADOW_DEFAULTS = { on: true, color: '#14173a', opacity: 45, blur: 30, distance: 18, angle: 60 };
-const GLOW_DEFAULTS = { on: true, color: '#5fe0a8', opacity: 80, size: 40 };
+const GLOW_DEFAULTS = { on: true, color: '#42fa7f', opacity: 80, size: 40 };
 function framedImageCanvas(L, img) {
   if (!L.frame) return img;
   const key = (L._cacheKey || '') + '|' + L.frame + '|' + (L.framePath?.d || '') + '|' + img.width + 'x' + img.height + '|' + L.w.toFixed(1) + 'x' + L.h.toFixed(1);

@@ -192,6 +192,12 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.15
+
+- **A new logo**: the white pen on bright green. It's the app icon on Mac and Windows (drawn by macOS Tahoe in its own shape, with no gray tile), and it's on the sign-in screen, the home screen, the top bar, the update notice and the download page.
+- **A brighter green look**, taken from the new logo, in light and dark mode: **#0B8433** (main green: buttons, selections, highlights; dark enough for white text), **#19B34D** (bright green), **#42FA7F** (the logo's green: outlines and glows) and **#C8FBD8** (light mint).
+- Profile pictures in the earlier blues or greens switch to the matching new green by themselves. New shapes, the brush, text effects, the **Oholio green** background and the Brand Kit's starting colors use the new greens. A Brand Kit you've already changed keeps your colors.
+
 ## What's new in v0.14.1
 
 - **The Mac icon looks right before the app is opened.** On macOS Tahoe, the green pen used to sit on a gray tile in the Dock and Finder until Oholio Design opened. The icon is now made in Apple's newest icon format (an Icon Composer file, `build/icon.icon`), so macOS draws it in its own shape everywhere, open or not. Older macOS versions get a matching icon made from the same file.

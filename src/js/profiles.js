@@ -91,7 +91,7 @@ const WebProfiles = {
     return { ok: true };
   },
 };
-const PROFILE_COLORS = ['#08875a', '#03604a', '#12b47a', '#04573b', '#038d6e', '#2fbf86'];
+const PROFILE_COLORS = ['#0b8433', '#08702b', '#19b34d', '#06501f', '#10933c', '#22c358'];
 
 /* ---------- the signed-in person ---------- */
 const Profiles = {
@@ -147,8 +147,8 @@ function resetWorkspace() {
 
 const initialOf = (name) => (Array.from(String(name || '?').trim())[0] || '?').toUpperCase();
 function avatar(p, cls = '') {
-  const c = p?.color || '#08875a';
-  return el('span', { class: 'avatar ' + cls, style: { '--a': c, '--b': mixHex(c, '#bdf5da', 0.45) }, 'aria-hidden': 'true' }, initialOf(p?.username));
+  const c = p?.color || '#0b8433';
+  return el('span', { class: 'avatar ' + cls, style: { '--a': c, '--b': mixHex(c, '#c8fbd8', 0.45) }, 'aria-hidden': 'true' }, initialOf(p?.username));
 }
 
 /* ============ sign-in screen ============ */

@@ -100,7 +100,7 @@ function drawStage() {
   for (const ab of App.doc.artboards) {
     const sx = (ab.x * z + panX) * dpr, sy = (ab.y * z + panY) * dpr, sw = ab.w * z * dpr, sh = ab.h * z * dpr;
     ctx.save();
-    ctx.shadowColor = dark ? 'rgba(0,0,0,0.5)' : 'rgba(8,80,54,0.16)';
+    ctx.shadowColor = dark ? 'rgba(0,0,0,0.5)' : 'rgba(6,80,31,0.16)';
     ctx.shadowBlur = 30 * dpr; ctx.shadowOffsetY = 10 * dpr;
     ctx.fillStyle = '#ffffff'; ctx.fillRect(sx, sy, sw, sh);
     ctx.restore();
@@ -713,7 +713,7 @@ function drawOverlays(ctx) {
   const dpr = Stage.dpr;
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const accent = cssVar('--primary') || '#08875a';
+  const accent = cssVar('--primary') || '#0b8433';
   const dark = document.documentElement.dataset.resolvedTheme === 'dark';
   drawGrid(ctx);
 

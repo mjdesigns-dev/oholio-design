@@ -224,7 +224,7 @@ const Actions = {
 };
 
 /* ============ brand kit ============ */
-const BRAND_DEFAULT = { colors: ['#08875a', '#12b47a', '#5fe0a8', '#bdf5da', '#0c2a1f', '#ffffff'], heading: 'Plus Jakarta Sans', body: 'Plus Jakarta Sans', logo: null };
+const BRAND_DEFAULT = { colors: ['#0b8433', '#19b34d', '#42fa7f', '#c8fbd8', '#0b2a16', '#ffffff'], heading: 'Plus Jakarta Sans', body: 'Plus Jakarta Sans', logo: null };
 function brandKit() { const k = store.get('brandkit', null); return k ? { ...BRAND_DEFAULT, ...k } : { ...BRAND_DEFAULT, colors: [...BRAND_DEFAULT.colors] }; }
 function saveBrandKit(k) { store.set('brandkit', k); }
 
@@ -602,7 +602,7 @@ function drawerBrand(body) {
       el('span', { class: 'kit-hex' }, c.toUpperCase()),
       el('button', { class: 'kit-x', title: 'Remove color', 'aria-label': 'Remove color', onclick: () => { kit.colors.splice(i, 1); save(); }, html: icon('close', 12) })));
   });
-  const add = el('input', { type: 'color', class: 'color-native', value: '#08875a', 'aria-label': 'Add brand color' });
+  const add = el('input', { type: 'color', class: 'color-native', value: '#0b8433', 'aria-label': 'Add brand color' });
   add.addEventListener('change', () => { if (!kit.colors.includes(add.value)) { kit.colors.push(add.value); save(); } });
   sw.append(el('label', { class: 'kit-add', title: 'Add a color' }, add, el('span', { html: icon('plus', 16) + 'Add color' })));
   body.append(sw, sub('Fonts'));
@@ -783,7 +783,7 @@ function fillControls(f, commitLabel, w, refresh, onNone) {
   const kids = [segmented({ options: [['solid', 'Solid'], ['linear', 'Linear'], ['radial', 'Radial'], ['none', 'No fill']], get: () => f.type, set: (v) => {
     f.type = v;
     if (v === 'none') onNone?.();
-    if (v === 'solid' && f.color === 'transparent') f.color = f.color2 !== 'transparent' ? f.color2 : '#08875a';
+    if (v === 'solid' && f.color === 'transparent') f.color = f.color2 !== 'transparent' ? f.color2 : '#0b8433';
     refresh();
   }, commitLabel })];
   if (f.type === 'none') kids.push(el('p', { class: 'help' }, 'The inside is transparent. Set the border or stroke below to keep the outline visible.'));

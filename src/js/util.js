@@ -20,7 +20,7 @@ const MOD = isMac ? '⌘' : 'Ctrl+';
 const BRAND = {
   mark: 'brand/logo-mark-ui.png',
   icon: 'brand/app-icon-128.png',
-  colors: { primary: '#08875a', secondary: '#12b47a', accent: '#5fe0a8', light: '#bdf5da' },
+  colors: { primary: '#0b8433', secondary: '#19b34d', accent: '#42fa7f', light: '#c8fbd8' },
 };
 const logoImg = (cls = 'logo-mark') => `<img class="${cls}" src="${BRAND.mark}" alt="" draggable="false">`;
 
