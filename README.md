@@ -192,6 +192,11 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.18.4
+
+- **Big designs no longer turn the window white.** Opening a big Illustrator file worked, but the design it made (hundreds of MB of photos) was then saved to Your designs in one piece, and anything over 256 MB in one piece crashes the window. Big designs are now saved and opened in small pieces, so a design of any size saves and reopens safely. Big photos in a design also reopen faster and with less memory.
+- **Opening a file from Finder brings the app up right away.** When Oholio Design was running with its window closed, double-clicking a file (or using **Open With › Oholio Design**) waited until you clicked the Dock icon. A window now opens by itself and the file opens in it. On Windows, double-clicking a .oholi file now opens it too.
+
 ## What's new in v0.18.3
 
 - **Huge Illustrator files and PDFs open without crashing.** Files of 1–2 GB (big print files full of photos) used to turn the window white. Oholio Design now reads only the parts of the file it needs, one page at a time, straight from the disk, and keeps each photo at the size your design needs (about 4 pixels per point it's shown at, up to 8,192 pixels across) instead of its full original size. A 1.6 GB test file with five pages of 8,000-pixel photos opens in under 20 seconds and stays under 2 GB of memory. Dragging a big file onto a design works the same way.

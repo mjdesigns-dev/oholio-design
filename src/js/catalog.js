@@ -153,7 +153,7 @@ async function openUserTemplate(t, { w, h, dpi, name } = {}) {
   try { r = await Library.openTemplateText(t.id); }
   catch (err) { toast('Couldn’t open that template. ' + (err?.message || ''), 'error', 5200); return; }
   try {
-    await IO.loadProject(JSON.parse(r.text), null, { name: name || t.name, abName: name || null, quiet: true });
+    await IO.loadProject(r.project || JSON.parse(r.text), null, { name: name || t.name, abName: name || null, quiet: true });
     const ab = App.doc.artboards[0];
     if (w && h && (ab.w !== w || ab.h !== h)) {
       const m = buildResizedDesign(w, h, { scale: true, dpi });
@@ -476,7 +476,7 @@ UI.editTemplate = async function (it) {
   let r;
   try { r = await Library.openTemplateText(it.id); }
   catch (err) { toast('Couldn’t open that template. ' + (err?.message || ''), 'error', 5200); return; }
-  try { await IO.loadProject(JSON.parse(r.text), null, { name: it.name, quiet: true }); }
+  try { await IO.loadProject(r.project || JSON.parse(r.text), null, { name: it.name, quiet: true }); }
   catch (err) { console.error(err); toast('That template couldn’t be read.', 'error', 5000); return; }
   enterTemplateMode({ id: it.id, cat: it.cat });
   fitView(App.doc.artboards.length > 1 ? 'all' : 'active');

@@ -79,7 +79,23 @@ async function blobToCanvas(blob) {
   c.getContext('2d').drawImage(bmp, 0, 0);
   return c;
 }
+/* Big pictures in big designs: decode the text a few MB at a time into bytes, rather than handing
+   one huge address to the image loader (which copies it several times over). */
+function dataURLToBlob(u) {
+  const comma = u.indexOf(','), head = u.slice(5, comma), type = head.split(';')[0] || 'application/octet-stream';
+  if (!/;base64/i.test(head)) return new Blob([decodeURIComponent(u.slice(comma + 1))], { type });
+  const parts = [], STEP = 4 * 1024 * 1024;
+  for (let i = comma + 1; i < u.length; i += STEP) {
+    const s = atob(u.slice(i, Math.min(u.length, i + STEP))), b = new Uint8Array(s.length);
+    for (let j = 0; j < s.length; j++) b[j] = s.charCodeAt(j);
+    parts.push(b);
+  }
+  return new Blob(parts, { type });
+}
 async function dataURLToCanvas(u) {
+  if (typeof u === 'string' && u.length > 4 * 1024 * 1024 && u.startsWith('data:')) {
+    try { const c = await blobToCanvas(dataURLToBlob(u)); if (c.width && c.height) return c; } catch (_) {}
+  }
   const img = await loadImageFromURL(u);
   const c = newCanvas(img.naturalWidth, img.naturalHeight);
   c.getContext('2d').drawImage(img, 0, 0);

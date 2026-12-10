@@ -9,7 +9,12 @@ const NativeLib = {
   call: (req) => window.oholiNative.lib(req),
   async list() { return this.call({ op: 'list' }); },
   async save(o) { return this.call({ op: 'save', ...o }); },
-  async open(id) { const r = await this.call({ op: 'open', id }); return { entry: r.entry, text: new TextDecoder().decode(r.data) }; },
+  async open(id) { return NativeLib.unpack(await this.call({ op: 'open', id })); },
+  /* a design file from the desktop app: inline text, or a big one read in parts */
+  async unpack(r) {
+    if (r.big) return { entry: r.entry, project: await readProjectSource(pdfSourceFromPath(r.path, r.size)) };
+    return { entry: r.entry, text: new TextDecoder().decode(r.data) };
+  },
   async register(path, name) { return this.call({ op: 'register', path, name }); },
   async rename(id, name) { return this.call({ op: 'rename', id, name }); },
   async duplicate(id, name) { return this.call({ op: 'duplicate', id, name }); },
@@ -20,7 +25,7 @@ const NativeLib = {
   async catalog(c) { return this.call({ op: 'catalog', catalog: c }); },
   async tpl(action, o = {}) {
     const r = await this.call({ op: 'tpl', action, ...o });
-    return action === 'open' ? { entry: r.entry, text: new TextDecoder().decode(r.data) } : r;
+    return action === 'open' ? NativeLib.unpack(r) : r;
   },
 };
 
@@ -199,10 +204,10 @@ const Library = {
     const seq = this.seq;
     const job = (async () => {
       try {
-        const json = IO.serialize();
+        const payload = this.backend.kind === 'native' ? await IO.projectPayload() : { json: IO.serialize() };
         const thumb = this.thumbCanvas();
         const meta = { w: App.doc.artboards[0].w, h: App.doc.artboards[0].h, pages: App.doc.artboards.length };
-        const o = { id: App.libId, name: App.doc.name, json, meta, folder: App.libFolder || null };
+        const o = { id: App.libId, name: App.doc.name, ...payload, meta, folder: App.libFolder || null };
         if (this.backend.kind === 'native') o.thumb = await (await canvasToBlob(thumb, 'image/jpeg', 0.82)).arrayBuffer();
         else o.thumbURL = thumb.toDataURL('image/jpeg', 0.72);
         const e = await this.backend.save(o);
@@ -236,8 +241,8 @@ const Library = {
     if ((await this.flush({ leaving: true })) === false) return;
     busy(true, 'Opening design…');
     try {
-      const { entry, text } = await this.backend.open(id);
-      await IO.loadProject(JSON.parse(text), entry.path || null, { libId: entry.id, name: entry.name, folder: entry.folder });
+      const { entry, text, project } = await this.backend.open(id);
+      await IO.loadProject(project || JSON.parse(text), entry.path || null, { libId: entry.id, name: entry.name, folder: entry.folder });
       const i = this.data.designs.findIndex((d) => d.id === entry.id);
       if (i >= 0) this.data.designs[i] = entry;
     } catch (err) {
@@ -284,7 +289,8 @@ const Library = {
   /* the open design → a template (the design itself is untouched) */
   async saveTemplate({ name, replaceId = null, cat = null }) {
     const ab = App.doc.artboards[0];
-    const o = await this.thumbPayload({ name, replaceId, cat, json: IO.serialize(), meta: { w: ab.w, h: ab.h, pages: App.doc.artboards.length } });
+    const payload = this.backend.kind === 'native' ? await IO.projectPayload() : { json: IO.serialize() };
+    const o = await this.thumbPayload({ name, replaceId, cat, ...payload, meta: { w: ab.w, h: ab.h, pages: App.doc.artboards.length } });
     const t = await this.backend.tpl('save', o);
     await this.refresh();
     return t;
@@ -311,10 +317,10 @@ async function saveDetachedDesign({ name, artboards, layers, groups, folder }) {
     App.doc = { name, artboards, active: artboards[0].id };
     App.layers = layers; App.groups = groups || {};
     App.libId = null; App.libFolder = folder || null;
-    const json = IO.serialize();
+    const payload = Library.backend.kind === 'native' ? await IO.projectPayload() : { json: IO.serialize() };
     const thumb = Library.thumbCanvas();
     const meta = { w: artboards[0].w, h: artboards[0].h, pages: artboards.length };
-    const o = { id: null, name, json, meta, folder: folder || null };
+    const o = { id: null, name, ...payload, meta, folder: folder || null };
     if (Library.backend.kind === 'native') o.thumb = await (await canvasToBlob(thumb, 'image/jpeg', 0.82)).arrayBuffer();
     else o.thumbURL = thumb.toDataURL('image/jpeg', 0.72);
     return await Library.backend.save(o);

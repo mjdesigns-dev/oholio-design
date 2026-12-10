@@ -30,6 +30,7 @@ let rendererReady = false;
 let allowClose = false;
 let quitting = false;
 let closeTimer = 0;
+let closing = false;
 const pendingOpen = [];
 const PROJECT_EXTS = ['.oholi', '.ochre'];
 
@@ -49,17 +50,25 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { win.show(); if (isMac && pendingOpen.length) app.focus({ steal: true }); });
   allowClose = false;
+  closing = false;
   // Designs autosave to the library. Before the window closes, let the renderer write the last changes.
   win.on('close', (e) => {
     if (allowClose || !rendererReady) return;
     e.preventDefault();
+    closing = true;
     win.webContents.send('menu', 'flushAndClose');
     clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => { if (win && !allowClose) { allowClose = true; win.close(); } }, 6000);
+    const closingWin = win;
+    closeTimer = setTimeout(() => { if (win && win === closingWin && !allowClose) { allowClose = true; win.close(); } }, 6000);
   });
-  win.on('closed', () => { win = null; rendererReady = false; if (quitting) app.quit(); });
+  win.on('closed', () => {
+    clearTimeout(closeTimer);
+    win = null; rendererReady = false; closing = false;
+    if (quitting) app.quit();
+    else if (pendingOpen.length) createWindow(); // a file was opened from Finder while the window was closing
+  });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); shell.openExternal(url); } });
 }
@@ -154,9 +163,9 @@ const toBuffer = (data) => {
 /* A file the window asked to open. Big Illustrator files and PDFs (they can be gigabytes) aren't read here: the
    window gets their name and size and reads just the parts it needs with read-file-range, so the whole file never
    has to fit through to the window or sit in memory at once. */
-const LAZY_EXTS = ['.ai', '.pdf'];
+const LAZY_EXTS = ['.ai', '.pdf', '.oholi', '.ochre', '.json'];
 const LAZY_FROM = 32 * 1024 * 1024;            // bigger than this: read in parts
-const TOO_BIG = 400 * 1024 * 1024;             // other files bigger than this can't be opened in one go
+const TOO_BIG = 200 * 1024 * 1024;             // pictures bigger than this can't be sent to the window in one go
 const openedPaths = new Set();                 // files the person picked, which the window may read parts of
 async function readForRenderer(p) {
   const st = await fs.stat(p);
@@ -180,14 +189,14 @@ ipcMain.handle('read-file-range', async (_e, { path: p, start, end }) => {
   const { bytesRead } = await h.fh.read(buf, 0, len, start);
   return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
 });
-ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, data }) => {
+ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, data, token }) => {
   let target = knownPath;
   if (!target) {
     const res = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), defaultName || 'Untitled'), filters });
     if (res.canceled || !res.filePath) return null;
     target = res.filePath;
   }
-  await fs.writeFile(target, toBuffer(data));
+  if (token) await writeAtomicFrom(target, await takeUpload(token)); else await fs.writeFile(target, toBuffer(data));
   if (PROJECT_EXTS.includes(path.extname(target))) app.addRecentDocument(target);
   return { path: target };
 });
@@ -234,7 +243,7 @@ ipcMain.on('view-state', (_e, st) => {
 ipcMain.on('close-ok', () => { allowClose = true; win?.close(); });
 // the renderer is asking about an unsaved template: wait for the answer, and stay open on Cancel
 ipcMain.on('close-hold', () => clearTimeout(closeTimer));
-ipcMain.on('close-cancel', () => { clearTimeout(closeTimer); quitting = false; });
+ipcMain.on('close-cancel', () => { clearTimeout(closeTimer); quitting = false; closing = false; });
 app.on('before-quit', () => { quitting = true; });
 
 /* ---------- design library ----------
@@ -265,6 +274,55 @@ async function writeAtomic(target, buf) {
   const tmp = target + '.saving';
   await fs.writeFile(tmp, buf);
   await fs.rename(tmp, target);
+}
+/* Big designs come from the window in pieces (Chromium stops a window that sends one message over 256 MB): each
+   piece is added to a temporary file, which then replaces the target in one step. */
+const uploads = new Map();
+async function dropUpload(id) {
+  const u = uploads.get(id); if (!u) return;
+  uploads.delete(id);
+  await u.fh.close().catch(() => {});
+  await fs.unlink(u.p).catch(() => {});
+}
+app.on('will-quit', () => { for (const u of uploads.values()) { try { fsSync.closeSync(u.fh.fd); fsSync.unlinkSync(u.p); } catch (_) { /* gone */ } } });
+ipcMain.handle('upload-begin', async () => {
+  // a save that stopped halfway (the window closed or reloaded) leaves its piece file: clear those out
+  for (const [old, u] of uploads) if (Date.now() - u.at > 15 * 60 * 1000) await dropUpload(old);
+  const id = crypto.randomUUID();
+  const p = path.join(app.getPath('temp'), `oholio-save-${id}.part`);
+  uploads.set(id, { p, fh: await fs.open(p, 'w'), at: Date.now() });
+  return id;
+});
+ipcMain.handle('upload-chunk', async (_e, id, data) => {
+  const u = uploads.get(id);
+  if (!u) throw new Error('That save was cancelled.');
+  u.at = Date.now();
+  await u.fh.write(toBuffer(data));
+  return true;
+});
+async function takeUpload(id) {
+  const u = uploads.get(id);
+  if (!u) throw new Error('That save was cancelled.');
+  uploads.delete(id);
+  await u.fh.close();
+  return u.p;
+}
+async function writeAtomicFrom(target, tempPath) {
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  const tmp = target + '.saving';
+  try { await fs.rename(tempPath, tmp); } catch (_) { await fs.copyFile(tempPath, tmp); await fs.unlink(tempPath).catch(() => {}); }
+  await fs.rename(tmp, target);
+}
+/* the design (or template) text a save request carries: inline, or a finished upload */
+async function writeSaved(target, req, field = 'json') {
+  if (req[field + 'Token']) await writeAtomicFrom(target, await takeUpload(req[field + 'Token']));
+  else await writeAtomic(target, toBuffer(req[field]));
+}
+/* a design file for the window: inline when it's small, otherwise its size and path to read in parts */
+async function fileForWindow(p) {
+  const st = await fs.stat(p);
+  if (st.size > LAZY_FROM) { openedPaths.add(p); return { big: true, size: st.size, path: p }; }
+  return { data: new Uint8Array(await fs.readFile(p)) };
 }
 async function libWrite() { await writeAtomic(LIB.index(), JSON.stringify(libIndex)); }
 const safeFile = (s) => String(s || 'Untitled design').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^\.+/, '').trim().slice(0, 120) || 'Untitled design';
@@ -307,7 +365,7 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
         e = { id: crypto.randomUUID(), name: req.name || 'Untitled design', path: p, folder: req.folder || null, created: now, owned: true };
         libIndex.designs.push(e);
       }
-      await writeAtomic(e.path, toBuffer(req.json));
+      await writeSaved(e.path, req);
       Object.assign(e, { name: req.name || e.name, updated: now, opened: now, w: req.meta?.w, h: req.meta?.h, pages: req.meta?.pages || 1 });
       await writeThumb(e.id, req.thumb);
       await libWrite();
@@ -318,9 +376,9 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
       const e = findEntry(req.id);
       if (!e) throw new Error('That design is no longer in your library.');
       if (!(await ensureLocal(e.path))) throw new Error('This design is still in iCloud and hasn’t downloaded yet. Check that your Mac is online, then try again.');
-      const data = await fs.readFile(e.path);
+      const file = await fileForWindow(e.path);
       e.opened = now; await libWrite();
-      return { entry: await entryOut(e), data: new Uint8Array(data) };
+      return { entry: await entryOut(e), ...file };
     }
     case 'register': {
       const p = String(req.path || '');
@@ -426,12 +484,13 @@ async function tplOp(req, now) {
         try { thumb = await fs.readFile(LIB.thumb(d.id)); } catch (_) { thumb = null; }
         meta = { w: d.w, h: d.h, pages: d.pages || 1 };
       }
-      if (!json) throw new Error('Nothing to save');
+      if (!json && !req.jsonToken) throw new Error('Nothing to save');
       let t = req.replaceId ? find(req.replaceId) : null;
       if (!t) { t = { id: crypto.randomUUID(), created: now, cat: 'mine' }; libIndex.templates.push(t); }
       Object.assign(t, { name: String(req.name || 'My template').slice(0, 120), updated: now, w: meta.w, h: meta.h, pages: meta.pages || 1 });
       if (req.cat) t.cat = String(req.cat).slice(0, 80);
-      await writeAtomic(TPL.file(t.id), toBuffer(json));
+      if (req.jsonToken && req.action !== 'from-design') await writeSaved(TPL.file(t.id), req);
+      else await writeAtomic(TPL.file(t.id), toBuffer(json));
       if (thumb) await writeAtomic(TPL.thumb(t.id), toBuffer(thumb));
       else { try { await fs.unlink(TPL.thumb(t.id)); } catch (_) { /* none */ } }
       await libWrite();
@@ -441,7 +500,7 @@ async function tplOp(req, now) {
       const t = find(req.id);
       if (!t) throw new Error('That template is no longer in My templates.');
       if (!(await ensureLocal(TPL.file(t.id)))) throw new Error('This template is still in iCloud and hasn’t downloaded yet. Check that your Mac is online, then try again.');
-      return { entry: await tplOut(t), data: new Uint8Array(await fs.readFile(TPL.file(t.id))) };
+      return { entry: await tplOut(t), ...(await fileForWindow(TPL.file(t.id))) };
     }
     case 'rename': {
       const t = find(req.id); if (!t) return null;
@@ -1437,11 +1496,37 @@ ipcMain.handle('remove-bg', async (_e, data) => {
 });
 
 /* ---------- lifecycle ---------- */
-app.on('open-file', async (e, p) => {
-  e.preventDefault();
-  if (win && rendererReady) { try { win.webContents.send('open-path', await readForRenderer(p)); } catch (err) { console.error(err); } }
-  else pendingOpen.push(p);
-});
+/* A file opened from Finder (double-click, Open With, or dropped on the Dock icon) or, on Windows, from Explorer.
+   The app may be running with its window closed, so bring a window up now instead of waiting for a Dock click. */
+function showWindow() {
+  if (!app.isReady()) return; // still starting up: the window is made as soon as it's ready
+  if (!win) { createWindow(); return; }
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.focus();
+  if (isMac) app.focus({ steal: true });
+}
+async function openFromSystem(p) {
+  if (win && rendererReady && !closing) {
+    showWindow();
+    try { win.webContents.send('open-path', await readForRenderer(p)); } catch (err) { console.error(err); }
+  } else {
+    pendingOpen.push(p);
+    if (!closing) showWindow();
+  }
+}
+app.on('open-file', (e, p) => { e.preventDefault(); openFromSystem(p); });
+// Windows passes the file on the command line. A second copy hands it to the one already open, then quits.
+const OPENABLE = ['.oholi', '.ochre', '.ai', '.pdf', '.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.psd'];
+const fileArgs = (argv) => argv.slice(1).filter((a) => a && !a.startsWith('-') && OPENABLE.includes(path.extname(a).toLowerCase()) && fsSync.existsSync(a));
+let secondCopy = false;
+if (!isMac && app.isPackaged) {
+  if (!app.requestSingleInstanceLock()) { secondCopy = true; app.quit(); }
+  else {
+    app.on('second-instance', (_e, argv) => { const files = fileArgs(argv); if (files.length) files.forEach(openFromSystem); else showWindow(); });
+    pendingOpen.push(...fileArgs(process.argv));
+  }
+}
 app.whenReady().then(() => {
   // Installed fonts (for the font menu) are allowed; everything else is denied by default.
   const allowed = ['local-fonts', 'clipboard-sanitized-write'];
@@ -1451,6 +1536,7 @@ app.whenReady().then(() => {
   // opening). Only a copy run from source swaps in the picture, since it has no built-in icon of its own.
   if (isMac && !app.isPackaged) app.dock?.setIcon?.(path.join(__dirname, 'build', 'icon.png'));
   buildMenu();
+  if (secondCopy) return;
   createWindow();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });

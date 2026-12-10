@@ -19,8 +19,16 @@ async function flushAndClose() {
     const ok = await UI.guardTemplateLeave('close');
     if (!ok) { window.oholiNative?.closeCancel?.(); return; }
   }
-  try { await Promise.race([Library.flush(), new Promise((r) => setTimeout(r, 5000))]); }
-  finally { window.oholiNative?.closeOk?.(); }
+  try {
+    const flush = Library.flush().then(() => true, () => true);
+    const done = await Promise.race([flush, new Promise((r) => setTimeout(() => r(false), 5000))]);
+    // a big design can take longer than that to write: keep the window until it's saved (up to 2 minutes)
+    if (!done && Library.saving) {
+      window.oholiNative?.closeHold?.();
+      busy(true, 'Saving your design…');
+      await Promise.race([flush, new Promise((r) => setTimeout(r, 120000))]);
+    }
+  } finally { window.oholiNative?.closeOk?.(); }
 }
 function runCommand(cmd) {
   const typing = isTypingTarget(document.activeElement);

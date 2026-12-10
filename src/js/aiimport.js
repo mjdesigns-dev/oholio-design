@@ -314,7 +314,7 @@ function pdfFontChoice(f) {
 }
 
 /* ---------- one page: walk the drawing instructions ---------- */
-async function pdfPageItems(pdfjs, page, oc, notes) {
+async function pdfPageItems(pdfjs, page, oc, notes, shared = new Map()) {
   const OPS = pdfjs.OPS;
   const vp = page.getViewport({ scale: 1 });
   const D = vp.transform;                       // PDF space → the page as the design sees it (y down, origin top-left)
@@ -393,7 +393,12 @@ async function pdfPageItems(pdfjs, page, oc, notes) {
   const imgCache = new Map();
   const imageFor = (id) => {
     if (imgCache.has(id)) return imgCache.get(id);
-    const c = pdfImageCanvas(objs.get(id), needSide());
+    const img = objs.get(id);
+    // the same picture on several pages (the file says which object it is) is kept once
+    const key = img?.ref ? 'ref:' + img.ref : null;
+    let c = key ? shared.get(key) : null;
+    if (c) { try { img.bitmap?.close(); } catch (_) { /* freed */ } }
+    else { c = pdfImageCanvas(img, needSide()); if (key && c) shared.set(key, c); }
     imgCache.set(id, c);
     objs.delete(id);
     return c;
@@ -917,13 +922,13 @@ async function pdfReadDesign(input, head = null) {
     try { await loadLocalFonts(); } catch (_) { /* bundled fonts only */ }
     const n = Math.min(doc.numPages, PDFI.maxPages);
     if (doc.numPages > n) notes.add(`only the first ${n} of ${doc.numPages} pages`);
-    const pages = [];
+    const pages = [], sharedImages = new Map();
     let x = 0;
     for (let i = 1; i <= n; i++) {
       if (n > 1) busy(true, `Opening page ${i} of ${n}…`);
       if (fresh && i > 1) { await close(); doc = await open(); }
       const page = await doc.getPage(i);
-      const res = await pdfPageItems(pdfjs, page, oc, notes);
+      const res = await pdfPageItems(pdfjs, page, oc, notes, sharedImages);
       const w = Math.max(1, Math.round(res.w)), h = Math.max(1, Math.round(res.h));
       const ab = makeArtboard({ name: n > 1 ? `Page ${i}` : 'Artboard 1', x, y: 0, w, h, background: '#ffffff' });
       if (!own) ab.dpi = 72;                   // PDF sizes are in points: keep the printed size the same

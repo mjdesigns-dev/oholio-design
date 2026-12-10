@@ -37,7 +37,8 @@ const IO = {
   async handleBlob(blob, name = 'image', path = null, at = null) {
     const lower = (name || '').toLowerCase();
     if (blob && !(blob instanceof Blob)) {
-      // a very big file from the desktop app: Illustrator files and PDFs are read in parts; anything else is too big
+      // a very big file from the desktop app: projects, Illustrator files and PDFs are read in parts; anything else is too big
+      if (blob.lazy && /\.(oholi|ochre|json)$/.test(lower)) return IO.openProjectSource(pdfSourceFromPath(blob.path, blob.size), path);
       if (blob.lazy && /\.(ai|pdf)$/.test(lower)) {
         const src = pdfSourceFromPath(blob.path, blob.size);
         if (!App.doc || UI.homeOpen() || (path && !at)) await openVectorFile(src, name, path);
@@ -46,6 +47,7 @@ const IO = {
       return;
     }
     if (/\.(oholi|ochre|json)$/.test(lower)) {
+      if (blob.size > 64 * 1024 * 1024) return IO.openProjectSource(pdfSourceFromBlob(blob), path);
       try {
         const data = JSON.parse(await blob.text());
         if ((await Library.flush({ leaving: true })) === false) return;
@@ -92,6 +94,19 @@ const IO = {
     IO.addImageLayer(c, base, at);
   },
 
+  /* a big project file, read in parts */
+  async openProjectSource(src, path) {
+    busy(true, 'Opening project…');
+    try {
+      const data = await readProjectSource(src);
+      if ((await Library.flush({ leaving: true })) === false) return;
+      const known = path ? Library.data.designs.find((d) => d.path === path) : null;
+      await IO.loadProject(data, path, known ? { libId: known.id, name: known.name, folder: known.folder } : {});
+      if (!known) { await Library.adoptFile(path && path.endsWith('.' + PROJECT_EXT) ? path : null, App.doc.name); if (!App.libId) Library.save(); }
+    } catch (err) { console.error(err); toast('That file isn’t a project Oholio Design can read.', 'error'); }
+    finally { busy(false); }
+  },
+
   addImageLayer(c, name = 'Photo', at = null) {
     const sel = selectedLayer();
     if (!at && sel && sel.type === 'image' && sel.placeholder && !sel.locked) { fillFrameWith(sel, c, name); commit('Fill frame'); UI.selectionChanged(); return; }
@@ -103,14 +118,28 @@ const IO = {
     setTool('move');
   },
 
-  serialize() {
-    const layers = App.layers.map((L) => {
+  /* The design file, in parts: the design's details on the first line, then each layer on a line of its own. It's
+     ordinary JSON, but a design too big to hold as one piece of text (over about 512 MB) can still be saved and
+     read back a line at a time. */
+  serializeParts() {
+    const head = JSON.stringify({ app: 'oholi', version: 3, doc: App.doc, groups: App.groups || {} });
+    const parts = [head.slice(0, -1) + ',"layers":[\n'];
+    App.layers.forEach((L, i) => {
       const o = cloneLayerState(L);
       if (L.src) o.src = canvasDataURL(L.src);
       if (L.mask) o.mask = canvasDataURL(L.mask);
-      return o;
+      parts.push(JSON.stringify(o) + (i < App.layers.length - 1 ? ',\n' : '\n'));
     });
-    return JSON.stringify({ app: 'oholi', version: 3, doc: App.doc, layers, groups: App.groups });
+    parts.push(']}\n');
+    return parts;
+  },
+  serialize() { return IO.serializeParts().join(''); },
+  /* what a save sends to the desktop app: the text itself, or (for big designs) an upload sent in pieces */
+  async projectPayload() {
+    const parts = IO.serializeParts();
+    const chars = parts.reduce((s, p) => s + p.length, 0);
+    if (!isNative() || chars < 24 * 1024 * 1024) return { json: parts.join('') };
+    return { jsonToken: await nativeUpload(parts) };
   },
 
   async loadProject(data, path = null, lib = {}) {
@@ -163,14 +192,14 @@ const IO = {
     if (!App.doc) return;
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
-    const json = IO.serialize();
     const fname = safeName(App.doc.name) + '.' + PROJECT_EXT;
     if (isNative()) {
-      const res = await window.oholiNative.saveFile({ defaultName: fname, path: null, filters: [{ name: 'Oholio Design project', extensions: [PROJECT_EXT] }], data: json });
+      const p = await IO.projectPayload();
+      const res = await window.oholiNative.saveFile({ defaultName: fname, path: null, filters: [{ name: 'Oholio Design project', extensions: [PROJECT_EXT] }], data: p.json, token: p.jsonToken });
       if (res) toast(`Saved a copy as ${res.path.split(/[\\/]/).pop()}`, 'ok');
       return;
     }
-    download(new Blob([json], { type: 'application/json' }), fname);
+    download(new Blob(IO.serializeParts(), { type: 'application/json' }), fname);
     toast('Project file downloaded. If nothing appeared, this preview can’t download files; the desktop app can.', 'info', 5200);
   },
 
@@ -398,4 +427,66 @@ function initIO() {
       addLayer(L, { index: App.layers.length }); commit('Paste text'); UI.selectionChanged();
     }
   });
+}
+
+/* ---------- big designs ----------
+   Sending a design to the desktop app in pieces of about 16 MB (a single message over 256 MB stops the window). */
+async function nativeUpload(parts) {
+  const N = window.oholiNative, id = await N.uploadBegin(), enc = new TextEncoder();
+  const STEP = 8 * 1024 * 1024;
+  let batch = [], size = 0;
+  const send = async () => {
+    if (!size) return;
+    const buf = new Uint8Array(size); let o = 0;
+    for (const b of batch) { buf.set(b, o); o += b.length; }
+    batch = []; size = 0;
+    await N.uploadChunk(id, buf);
+  };
+  for (const p of parts) {
+    for (let i = 0; i < p.length;) {
+      let j = Math.min(p.length, i + STEP);
+      const c = p.charCodeAt(j - 1);
+      if (j < p.length && c >= 0xd800 && c <= 0xdbff) j--;      // never split a letter written as two halves
+      const b = enc.encode(p.slice(i, j));
+      batch.push(b); size += b.length; i = j;
+      if (size >= 16 * 1024 * 1024) await send();
+    }
+  }
+  await send();
+  return id;
+}
+/* A design file read in parts ({ size, read(begin, end) }). Smaller ones are parsed whole; big ones (saved with
+   a layer per line) a line at a time, so no single piece of text gets too long for the browser. */
+async function readProjectSource(src) {
+  const CH = 16 * 1024 * 1024;
+  if (src.size <= 256 * 1024 * 1024) {
+    const all = new Uint8Array(src.size);
+    for (let b = 0; b < src.size; b += CH) all.set(await src.read(b, Math.min(src.size, b + CH)), b);
+    return JSON.parse(new TextDecoder().decode(all));
+  }
+  const dec = new TextDecoder();
+  let head = null;
+  const layers = [], pieces = [];
+  const line = (text) => {
+    if (head === null) { head = text; return; }
+    const t = text.trim();
+    if (!t || t.startsWith(']')) return;
+    layers.push(JSON.parse(t.endsWith(',') ? t.slice(0, -1) : t));
+  };
+  for (let b = 0; b < src.size; b += CH) {
+    let piece = dec.decode(await src.read(b, Math.min(src.size, b + CH)), { stream: b + CH < src.size });
+    let i;
+    while ((i = piece.indexOf('\n')) >= 0) {
+      pieces.push(piece.slice(0, i));
+      line(pieces.length === 1 ? pieces[0] : pieces.join(''));
+      pieces.length = 0;
+      piece = piece.slice(i + 1);
+    }
+    if (piece) pieces.push(piece);
+  }
+  if (pieces.length) line(pieces.join(''));
+  if (!layers.length && head && !head.trimEnd().endsWith('[')) return JSON.parse(head);   // an older one-line file
+  const data = JSON.parse(head.trimEnd() + ']}');
+  data.layers = layers;
+  return data;
 }
