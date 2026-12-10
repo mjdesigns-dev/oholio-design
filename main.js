@@ -169,6 +169,8 @@ const TOO_BIG = 200 * 1024 * 1024;             // pictures bigger than this can'
 const openedPaths = new Set();                 // files the person picked, which the window may read parts of
 async function readForRenderer(p) {
   const st = await fs.stat(p);
+  // an Illustrator file: the window may also ask for Illustrator's own data inside it (live effects and such)
+  if (path.extname(p).toLowerCase() === '.ai') openedPaths.add(p);
   const base = { name: path.basename(p), path: p, size: st.size };
   if (LAZY_EXTS.includes(path.extname(p).toLowerCase()) && st.size > LAZY_FROM) { openedPaths.add(p); return { ...base, data: null, lazy: true }; }
   if (st.size > TOO_BIG) return { ...base, data: null, tooBig: true };
@@ -188,6 +190,14 @@ ipcMain.handle('read-file-range', async (_e, { path: p, start, end }) => {
   const buf = Buffer.allocUnsafe(len);
   const { bytesRead } = await h.fh.read(buf, 0, len, start);
   return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
+});
+/* Illustrator's own data inside an .ai file the person opened (see ainative.js) */
+let aiNativeLib = null;
+ipcMain.handle('ai-native', async (_e, p) => {
+  p = String(p || '');
+  if (!openedPaths.has(p) || path.extname(p).toLowerCase() !== '.ai') throw new Error('That file wasn’t opened.');
+  if (!aiNativeLib) aiNativeLib = require('./ainative.js');
+  return aiNativeLib.readAiNative(p);
 });
 ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, data, token }) => {
   let target = knownPath;

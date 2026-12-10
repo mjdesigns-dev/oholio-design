@@ -222,12 +222,19 @@ async function aiEffectOnly(P, L, without, pad = aiFxPad(L)) {
 /* ---------- fills ---------- */
 /* a gradient as a PDF shading (Illustrator turns it into an editable gradient), in the box's own coordinates */
 function aiShading(W, f, box, gray = false) {
-  const st = gradientStopColors(f);
-  const A = aiColor(st.A), M = aiColor(st.M), B = aiColor(st.B);
+  // every color of the gradient, from 0 to 1 (a stop not at an end gets a flat run out to the end)
+  const st = gradientStops(f).map((q) => ({ at: q.at, c: aiColor(q.css) }));
+  if (st[0].at > 0) st.unshift({ at: 0, c: st[0].c });
+  if (st[st.length - 1].at < 1) st.push({ at: 1, c: st[st.length - 1].c });
   const v = gray ? (c) => aiN(c.a) : (c) => c.rgb;
-  const fn = `<< /FunctionType 3 /Domain [0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [${v(A)}] /C1 [${v(M)}] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [${v(M)}] /C1 [${v(B)}] /N 1 >>] /Bounds [${aiN(st.mid)}] /Encode [0 1 0 1] >>`;
+  const parts = [], bounds = [];
+  for (let i = 1; i < st.length; i++) {
+    parts.push(`<< /FunctionType 2 /Domain [0 1] /C0 [${v(st[i - 1].c)}] /C1 [${v(st[i].c)}] /N 1 >>`);
+    if (i < st.length - 1) bounds.push(aiN(clamp(Math.max(st[i].at, (bounds.length ? +bounds[bounds.length - 1] : 0) + 1e-4), 0, 1)));
+  }
+  const fn = parts.length === 1 ? parts[0] : `<< /FunctionType 3 /Domain [0 1] /Functions [${parts.join(' ')}] /Bounds [${bounds.join(' ')}] /Encode [${parts.map(() => '0 1').join(' ')}] >>`;
   const cs = gray ? '/DeviceGray' : '/DeviceRGB';
-  if (f.type === 'radial') return W.add(`<< /ShadingType 3 /ColorSpace ${cs} /Coords [${aiN(box.cx)} ${aiN(box.cy)} 0 ${aiN(box.cx)} ${aiN(box.cy)} ${aiN(Math.max(box.w, box.h) / 2)}] /Function ${fn} /Extend [true true] >>`);
+  if (f.type === 'radial') { const R = radialGeom(f, box.w, box.h, box.cx, box.cy); return W.add(`<< /ShadingType 3 /ColorSpace ${cs} /Coords [${aiN(R.x)} ${aiN(R.y)} 0 ${aiN(R.x)} ${aiN(R.y)} ${aiN(R.r)}] /Function ${fn} /Extend [true true] >>`); }
   const a = (f.angle ?? 90) * DEG, vx = Math.sin(a), vy = -Math.cos(a), len = Math.abs((box.w / 2) * vx) + Math.abs((box.h / 2) * vy);
   return W.add(`<< /ShadingType 2 /ColorSpace ${cs} /Coords [${aiN(box.cx - vx * len)} ${aiN(box.cy - vy * len)} ${aiN(box.cx + vx * len)} ${aiN(box.cy + vy * len)}] /Function ${fn} /Extend [true true] >>`);
 }
@@ -238,12 +245,13 @@ async function aiFill(P, f, box, M) {
   if (!f || f.type === 'none') return null;
   if (f.type === 'solid') return f.color === 'transparent' ? null : { ops: `${aiRGB(f.color)} rg` };
   if (f.type !== 'linear' && f.type !== 'radial') return { points: true };
-  if (f.color === 'transparent' && f.color2 === 'transparent') return null;
+  const alphas = gradientStops(f).map((q) => q.alpha);
+  if (alphas.every((a) => a <= 0)) return null;
   const sh = aiShading(W, f, box);
   const pat = W.add(`<< /Type /Pattern /PatternType 2 /Shading ${sh} 0 R /Matrix [${M.map(aiN).join(' ')}] >>`);
   const out = { ops: `/Pattern cs /${P.name('Pattern', 'P', pat)} scn` };
-  if (f.color === 'transparent' || f.color2 === 'transparent') {
-    // the see-through end: a soft mask with the same gradient in gray
+  if (alphas.some((a) => a < 0.999)) {
+    // the see-through part: a soft mask with the same gradient in gray
     const g = aiShading(W, f, box, true), m = Math.max(box.w, box.h) * 3 + 10;
     const form = await W.stream(`/Type /XObject /Subtype /Form /BBox [${aiN(box.cx - m)} ${aiN(box.cy - m)} ${aiN(box.cx + m)} ${aiN(box.cy + m)}] /Group << /S /Transparency /CS /DeviceGray >> /Resources << /Shading << /Sh ${g} 0 R >> >>`, '/Sh sh');
     const gs = W.add(`<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ${form} 0 R >> >>`);

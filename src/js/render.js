@@ -475,10 +475,48 @@ function gradientStopColors(f) {
   const mc = t1 && !t2 ? c2 : t2 && !t1 ? c1 : m;
   return { A: rgba(c1, a1), B: rgba(c2, a2), M: rgba(mc, (a1 + a2) / 2), mid: clamp((f.mid ?? 50) / 100, 0.02, 0.98) };
 }
+/* A gradient's colors in order, as { at (0–1), hex, alpha (0–1), css }. Gradients made in Oholio Design have two
+   colors and the point where they meet; ones with `stops` (from Illustrator files, or with colors added in the
+   gradient bar) have any number of colors, each with its own location and see-through amount. */
+function gradientStops(f) {
+  if (Array.isArray(f?.stops) && f.stops.length >= 2) {
+    const s = f.stops.map((p) => ({ at: clamp(+p.at || 0, 0, 1), hex: p.color, alpha: p.color === 'transparent' ? 0 : clamp(p.alpha ?? 1, 0, 1) })).sort((a, b) => a.at - b.at);
+    // a see-through stop takes a neighbor's color, so a fade doesn't pass through black
+    for (let i = 0; i < s.length; i++) {
+      if (s[i].hex !== 'transparent' && /^#[0-9a-f]{6}$/i.test(s[i].hex || '')) continue;
+      const n = [...s.slice(0, i)].reverse().concat(s.slice(i + 1)).find((q) => q.hex !== 'transparent' && /^#[0-9a-f]{6}$/i.test(q.hex || ''));
+      s[i].hex = n ? n.hex : '#000000';
+    }
+    return s.map((p) => ({ ...p, css: rgba(p.hex, p.alpha) }));
+  }
+  const t1 = f.color === 'transparent', t2 = f.color2 === 'transparent';
+  const c1 = t1 ? (t2 ? '#000000' : f.color2) : f.color, c2 = t2 ? c1 : f.color2;
+  const a1 = t1 ? 0 : 1, a2 = t2 ? 0 : 1;
+  const mc = t1 && !t2 ? c2 : t2 && !t1 ? c1 : mixHex(c1, c2, 0.5);
+  const mid = clamp((f.mid ?? 50) / 100, 0.02, 0.98);
+  return [{ at: 0, hex: c1, alpha: a1 }, { at: mid, hex: mc, alpha: (a1 + a2) / 2 }, { at: 1, hex: c2, alpha: a2 }].map((p) => ({ ...p, css: rgba(p.hex, p.alpha) }));
+}
+/* the color a gradient has at `u` (0–1) */
+function gradientColorAt(f, u) {
+  const s = gradientStops(f);
+  if (u <= s[0].at) return { hex: s[0].hex, alpha: s[0].alpha };
+  for (let i = 1; i < s.length; i++) {
+    if (u <= s[i].at) {
+      const k = (u - s[i - 1].at) / Math.max(1e-9, s[i].at - s[i - 1].at);
+      return { hex: mixHex(s[i - 1].hex, s[i].hex, k), alpha: s[i - 1].alpha + (s[i].alpha - s[i - 1].alpha) * k };
+    }
+  }
+  const l = s[s.length - 1];
+  return { hex: l.hex, alpha: l.alpha };
+}
 function addGradientStops(g, f) {
-  const s = gradientStopColors(f);
-  g.addColorStop(0, s.A); g.addColorStop(s.mid, s.M); g.addColorStop(1, s.B);
+  for (const s of gradientStops(f)) g.addColorStop(s.at, s.css);
   return g;
+}
+/* where a radial gradient sits in a w × h box centered on (cx, cy): its center and outer radius */
+function radialGeom(f, w, h, cx = 0, cy = 0) {
+  const c = Array.isArray(f.center) ? f.center : [0.5, 0.5];
+  return { x: cx - w / 2 + c[0] * w, y: cy - h / 2 + c[1] * h, r: Math.max(w, h) / 2 * (f.radius > 0 ? f.radius : 1) };
 }
 /* "Points" gradients: colors pinned to spots on the shape ({x, y} from 0 to 1 across its box), blended smoothly
    between them like a freeform gradient. Each spot keeps its own color exactly; Smoothness sets how far colors
@@ -550,7 +588,7 @@ function fillStyleFor(ctx, f, w, h, cx = 0, cy = 0) {
     pat.setTransform(new DOMMatrix([sx, 0, 0, sy, cx - w / 2 - pad * sx - sx / 2, cy - h / 2 - pad * sy - sy / 2]));
     return pat;
   }
-  if (f.type === 'radial') return addGradientStops(ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) / 2), f);
+  if (f.type === 'radial') { const R = radialGeom(f, w, h, cx, cy); return addGradientStops(ctx.createRadialGradient(R.x, R.y, 0, R.x, R.y, Math.max(0.01, R.r)), f); }
   const a = (f.angle ?? 90) * DEG;
   const vx = Math.sin(a), vy = -Math.cos(a);
   const len = Math.abs((w / 2) * vx) + Math.abs((h / 2) * vy);

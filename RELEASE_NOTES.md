@@ -1,5 +1,6 @@
-- Big designs (like ones made from large Illustrator files) no longer turn the window white: they now save and reopen in small pieces
-- Opening a file from Finder now opens a window by itself, even if the app's window was closed
-- On Windows, double-clicking a .oholi file opens it
+- Illustrator effects come in as effects you can change: Grain, drop shadows (photos and text), Feather, Outer Glow, Gaussian Blur and Round Corners
+- Rectangles and ellipses from Illustrator files come in as shapes instead of drawn paths or frames
+- Gradients can have any number of colors: click the gradient bar to add one, drag to move it, and set each color's opacity
+- Illustrator gradients come in exactly instead of as pictures inside frames
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

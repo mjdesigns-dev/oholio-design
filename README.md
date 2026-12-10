@@ -192,6 +192,12 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.19.0
+
+- **Illustrator effects come in as effects you can change.** Oholio Design now reads Illustrator's own data inside an .ai file, not just the picture of it. A shape with **Grain** comes in as the shape with Oholio's Film grain on it (Shape › Effects), so you can lower it, raise it or remove it. **Drop shadows** on photos and on text come in as Oholio shadows, **Feather** on ellipses comes in as soft edges, and **Outer Glow**, **Gaussian Blur** and **Round Corners** carry over too. Effects Oholio can't redo yet (like Grain on a placed photo, or effects on a drawn path) stay as they looked, and the message after opening says which.
+- **Rectangles and ellipses come in as shapes**, not drawn paths or frames, so you get the corner radius and the rest of the Shape controls.
+- **Gradients with any number of colors.** Gradients aren't limited to two colors any more: click the gradient bar to add a color, drag a color to move it, and give each color its own opacity. Radial gradients can be moved off center and resized. Illustrator gradients (with their extra colors, midpoints and see-through stops) come in exactly, instead of as a picture inside a frame, and export back to Illustrator, Photoshop and SVG with all their colors.
+
 ## What's new in v0.18.4
 
 - **Big designs no longer turn the window white.** Opening a big Illustrator file worked, but the design it made (hundreds of MB of photos) was then saved to Your designs in one piece, and anything over 256 MB in one piece crashes the window. Big designs are now saved and opened in small pieces, so a design of any size saves and reopens safely. Big photos in a design also reopen faster and with less memory.

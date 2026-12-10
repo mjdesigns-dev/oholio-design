@@ -909,10 +909,8 @@ function exportSVGString(abId = AB().id) {
       return `url(#${id})`;
     }
     const id = 'g' + (++gid);
-    const sc = gradientStopColors(f);
-    const stop = (o, c) => { const m = c.match(/rgba\((\d+),(\d+),(\d+),([\d.]+)\)/); return `<stop offset="${fmt(o)}" stop-color="${m ? rgbToHex(+m[1], +m[2], +m[3]) : c}" stop-opacity="${m ? m[4] : 1}"/>`; };
-    const stops = stop(0, sc.A) + stop(sc.mid, sc.M) + stop(1, sc.B);
-    if (f.type === 'radial') defs.push(`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${fmt(cx)}" cy="${fmt(cy)}" r="${fmt(Math.max(w, h) / 2)}">${stops}</radialGradient>`);
+    const stops = gradientStops(f).map((q) => `<stop offset="${fmt(q.at)}" stop-color="${q.hex}" stop-opacity="${fmt(q.alpha)}"/>`).join('');
+    if (f.type === 'radial') { const R = radialGeom(f, w, h, cx, cy); defs.push(`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${fmt(R.x)}" cy="${fmt(R.y)}" r="${fmt(R.r)}">${stops}</radialGradient>`); }
     else {
       const a = (f.angle ?? 90) * DEG, vx = Math.sin(a), vy = -Math.cos(a), len = Math.abs((w / 2) * vx) + Math.abs((h / 2) * vy);
       defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${fmt(cx - vx * len)}" y1="${fmt(cy - vy * len)}" x2="${fmt(cx + vx * len)}" y2="${fmt(cy + vy * len)}">${stops}</linearGradient>`);

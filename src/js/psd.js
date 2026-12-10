@@ -135,13 +135,11 @@ function psdFillContent(f, L) {
   if (!f || f.type === 'none') return { type: 'color', color: { r: 0, g: 0, b: 0 } };
   if (f.type === 'solid') return { type: 'color', color: psdRGB(f.color === 'transparent' ? '#ffffff' : f.color) };
   if (f.type !== 'linear' && f.type !== 'radial') return null;
-  const st = gradientStopColors(f);
-  const t1 = f.color === 'transparent', t2 = f.color2 === 'transparent';
-  const c1 = t1 ? (t2 ? '#000000' : f.color2) : f.color, c2 = t2 ? c1 : f.color2;
+  const st = gradientStops(f);
   const out = {
     type: 'solid', name: 'Custom', smoothness: 1, style: f.type, scale: 1, align: true, dither: false, reverse: false,
-    colorStops: [{ color: psdRGB(c1), location: 0, midpoint: st.mid }, { color: psdRGB(c2), location: 1, midpoint: 0.5 }],
-    opacityStops: [{ opacity: t1 ? 0 : 1, location: 0, midpoint: st.mid }, { opacity: t2 ? 0 : 1, location: 1, midpoint: 0.5 }],
+    colorStops: st.map((q) => ({ color: psdRGB(q.hex), location: q.at, midpoint: 0.5 })),
+    opacityStops: st.map((q) => ({ opacity: q.alpha, location: q.at, midpoint: 0.5 })),
   };
   if (f.type === 'linear') {
     // our angle: 90 runs left to right, 0 bottom to top (turning with the layer); Photoshop's counts counterclockwise from →

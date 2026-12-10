@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('oholiNative', {
   openFile: (opts) => ipcRenderer.invoke('open-file', opts),
   readPath: (p) => ipcRenderer.invoke('read-path', p),
   readFileRange: (opts) => ipcRenderer.invoke('read-file-range', opts),
+  aiNative: (path) => ipcRenderer.invoke('ai-native', path),
   uploadBegin: () => ipcRenderer.invoke('upload-begin'),
   uploadChunk: (id, data) => ipcRenderer.invoke('upload-chunk', id, data),
   chooseFolder: () => ipcRenderer.invoke('choose-folder'),

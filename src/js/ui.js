@@ -795,23 +795,93 @@ function fillControls(f, commitLabel, w, refresh, onNone, L = null) {
   }, commitLabel: commitLabel || 'Fill' })];
   if (f.type === 'points') return kids.concat(gradientPointsControls(f, L, commitLabel, w));
   if (f.type === 'none') kids.push(el('p', { class: 'help' }, 'The inside is transparent. Set the border or stroke below to keep the outline visible.'));
-  if (grad) kids.push(gradientBar(f));
-  if (f.type !== 'none') kids.push(colorField({ label: f.type === 'solid' ? 'Color' : 'From', get: () => f.color, set: (v) => { f.color = v; w?.(); }, commitLabel, allowTransparent: grad }));
-  if (grad) kids.push(colorField({ label: 'To', get: () => f.color2, set: (v) => { f.color2 = v; w?.(); }, commitLabel, allowTransparent: true }));
-  if (grad) kids.push(slider({ label: 'Transition point', min: 2, max: 98, get: () => f.mid ?? 50, set: (v) => { f.mid = v; w?.(); }, suffix: '%', commitLabel }));
+  if (grad) kids.push(...gradientEditor(f, commitLabel, w, L));
+  else if (f.type !== 'none') kids.push(colorField({ label: 'Color', get: () => f.color, set: (v) => { f.color = v; w?.(); }, commitLabel }));
+  if (grad && !(Array.isArray(f.stops) && f.stops.length >= 2)) kids.push(slider({ label: 'Transition point', min: 2, max: 98, get: () => f.mid ?? 50, set: (v) => { f.mid = v; w?.(); }, suffix: '%', commitLabel }));
   if (f.type === 'linear') kids.push(slider({ label: 'Angle', min: 0, max: 360, get: () => f.angle, set: (v) => { f.angle = v; w?.(); }, suffix: '°', commitLabel }));
-  if (grad) kids.push(el('p', { class: 'help' }, 'Pick Transparent (the checkered swatch) for either color to fade a shape into what’s behind it.'));
+  if (f.type === 'radial') {
+    const c = () => (Array.isArray(f.center) ? f.center : [0.5, 0.5]);
+    kids.push(slider({ label: 'Center across', min: 0, max: 100, get: () => Math.round(c()[0] * 100), set: (v) => { f.center = [v / 100, c()[1]]; w?.(); }, suffix: '%', commitLabel }));
+    kids.push(slider({ label: 'Center down', min: 0, max: 100, get: () => Math.round(c()[1] * 100), set: (v) => { f.center = [c()[0], v / 100]; w?.(); }, suffix: '%', commitLabel }));
+    kids.push(slider({ label: 'Size', min: 10, max: 300, hardMax: 2000, get: () => Math.round((f.radius > 0 ? f.radius : 1) * 100), set: (v) => { f.radius = Math.max(0.01, v / 100); w?.(); }, suffix: '%', commitLabel }));
+  }
+  if (grad) kids.push(el('p', { class: 'help' }, 'Click the bar to add a color, drag a color to move it, and click one to change it. Lower a color’s opacity to fade into what’s behind.'));
   return kids;
 }
-/* live preview of a gradient with its transition point */
-function gradientBar(f) {
-  const bar = el('div', { class: 'grad-bar' });
-  bind(() => {
-    const s = gradientStopColors(f);
-    bar.style.setProperty('--g', `linear-gradient(90deg, ${s.A} 0%, ${s.M} ${s.mid * 100}%, ${s.B} 100%)`);
-    bar.style.setProperty('--m', s.mid * 100 + '%');
+/* The gradient bar: each color of the gradient is a stop under the bar. Click the bar to add a color, drag a stop
+   to move it, click a stop to change its color, opacity and location below. */
+const GRAD_SEL = new WeakMap();
+/* the stops the bar shows: a plain two-color gradient shows two, one with its meeting point moved shows three */
+function gradEditStops(f) {
+  if (Array.isArray(f.stops) && f.stops.length >= 2) return f.stops;
+  const s = gradientStops(f);
+  const plain = Math.abs(s[1].at - 0.5) < 0.005 && Math.abs(s[1].alpha - (s[0].alpha + s[2].alpha) / 2) < 0.01;
+  return (plain ? [s[0], s[2]] : s).map((q) => ({ at: q.at, color: q.hex, alpha: q.alpha }));
+}
+/* make the gradient's stops its own (the first time one is edited), keeping its two end colors in step */
+function gradOwnStops(f) { if (!(Array.isArray(f.stops) && f.stops.length >= 2)) { f.stops = gradEditStops(f).map((q) => ({ ...q })); delete f.mid; } return f.stops; }
+function gradSyncEnds(f) {
+  const s = [...f.stops].sort((a, b) => a.at - b.at), a = s[0], b = s[s.length - 1];
+  f.color = (a.alpha ?? 1) <= 0 ? 'transparent' : a.color;
+  f.color2 = (b.alpha ?? 1) <= 0 ? 'transparent' : b.color;
+}
+function gradientEditor(f, commitLabel, w, L) {
+  const label = commitLabel || 'Gradient';
+  const changed = () => { gradSyncEnds(f); if (L?.type === 'vector') touchFill(L); w?.(); requestRender(); };
+  const bar = el('div', { class: 'grad-bar grad-bar-edit', title: 'Click to add a color' });
+  const track = el('div', { class: 'grad-stops' });
+  const wrap = el('div', { class: 'grad-edit' }, bar, track);
+  const pos = (e) => { const r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 1); };
+  const drawBar = () => {
+    const s = gradientStops(f);
+    bar.style.setProperty('--g', `linear-gradient(90deg, ${s.map((q) => `${q.css} ${(q.at * 100).toFixed(2)}%`).join(', ')})`);
+  };
+  const draw = () => {
+    drawBar();
+    const stops = gradEditStops(f), sel = clamp(GRAD_SEL.get(f) ?? 0, 0, stops.length - 1);
+    // while a stop is being dragged, the handles stay put (replacing them would drop the drag)
+    if (track.dataset.drag) { [...track.children].forEach((b, i) => { if (stops[i]) b.style.left = `${stops[i].at * 100}%`; }); return; }
+    track.replaceChildren(...stops.map((q, i) => {
+      const b = el('button', { class: 'grad-stop' + (i === sel ? ' on' : ''), type: 'button', title: `Color ${i + 1} at ${Math.round(q.at * 100)}%`, 'aria-label': `Gradient color ${i + 1}, ${Math.round(q.at * 100)} percent`,
+        style: { left: `${q.at * 100}%`, '--c': rgba(q.color === 'transparent' ? '#ffffff' : q.color, q.color === 'transparent' ? 0 : q.alpha ?? 1) } });
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const own = gradOwnStops(f), stop = own[i];
+        GRAD_SEL.set(f, i);
+        let moved = false;
+        track.dataset.drag = '1';
+        try { b.setPointerCapture(e.pointerId); } catch (_) { /* not capturable */ }
+        const move = (ev) => { moved = true; stop.at = Math.round(pos(ev) * 1000) / 1000; changed(); b.style.left = `${stop.at * 100}%`; drawBar(); };
+        const up = () => { b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up); delete track.dataset.drag; if (moved) commit(label); UI.refreshProps(true); };
+        b.addEventListener('pointermove', move); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+      });
+      b.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const own = gradOwnStops(f); own[i].at = clamp(own[i].at + (e.key === 'ArrowLeft' ? -0.01 : 0.01) * (e.shiftKey ? 10 : 1), 0, 1); changed(); commit(label); draw(); track.children[i]?.focus(); }
+        else if ((e.key === 'Delete' || e.key === 'Backspace') && stops.length > 2) { e.preventDefault(); gradOwnStops(f).splice(i, 1); GRAD_SEL.set(f, Math.max(0, i - 1)); changed(); commit(label); UI.refreshProps(true); }
+      });
+      return b;
+    }));
+  };
+  bar.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const at = Math.round(pos(e) * 1000) / 1000, c = gradientColorAt(f, at), own = gradOwnStops(f);
+    own.push({ at, color: c.hex, alpha: Math.round(c.alpha * 1000) / 1000 });
+    GRAD_SEL.set(f, own.length - 1);
+    changed(); commit(label); UI.refreshProps(true);
   });
-  return bar;
+  bind(draw);
+  const stops = gradEditStops(f), i = clamp(GRAD_SEL.get(f) ?? 0, 0, stops.length - 1);
+  const cur = () => gradEditStops(f)[clamp(GRAD_SEL.get(f) ?? 0, 0, gradEditStops(f).length - 1)];
+  const edit = (fn) => { const own = gradOwnStops(f); fn(own[clamp(GRAD_SEL.get(f) ?? 0, 0, own.length - 1)]); changed(); };
+  const out = [wrap,
+    colorField({ label: `Color ${i + 1}`, allowTransparent: true, get: () => { const q = cur(); return (q.alpha ?? 1) <= 0 ? 'transparent' : q.color; }, set: (v) => edit((q) => { if (v === 'transparent') q.alpha = 0; else { q.color = v; if ((q.alpha ?? 1) <= 0) q.alpha = 1; } }), commitLabel: label }),
+    slider({ label: 'Opacity', min: 0, max: 100, get: () => Math.round((cur().alpha ?? 1) * 100), set: (v) => edit((q) => { q.alpha = v / 100; }), suffix: '%', commitLabel: label }),
+    slider({ label: 'Location', min: 0, max: 100, get: () => Math.round(cur().at * 100), set: (v) => edit((q) => { q.at = v / 100; }), suffix: '%', commitLabel: label }),
+    el('div', { class: 'btn-row-text' },
+      stops.length > 2 ? textButton('Remove this color', () => { const own = gradOwnStops(f); own.splice(clamp(GRAD_SEL.get(f) ?? 0, 0, own.length - 1), 1); GRAD_SEL.set(f, 0); changed(); commit(label); UI.refreshProps(true); }, 'btn-small', 'trash') : null,
+      textButton('Reverse', () => { for (const q of gradOwnStops(f)) q.at = Math.round((1 - q.at) * 1000) / 1000; changed(); commit(label); UI.refreshProps(true); }, 'btn-small', 'flipH')),
+  ];
+  return out;
 }
 UI.shapeTab = store.get('shapeTab', 'design');
 const SHAPE_TABS = [['design', 'Design', 'design'], ['effects', 'Effects', 'fx']];
