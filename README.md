@@ -192,6 +192,10 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.18.2
+
+- **Text in fonts installed on your Mac now exports as editable text in Illustrator.** Fonts you've installed yourself (like Nohemi), Adobe Fonts and Mac system fonts couldn't be read for their letter shapes, so their text went into .ai files as pictures. It now goes in as real text in that font. The same fix makes **Create outlines**, warped text and text on a path work with installed fonts, and variable fonts use the weight you picked.
+
 ## What's new in v0.18.1
 
 - **Text stays editable in Illustrator.** Text in exported .ai files is now written the way most apps write Western text (one standard code per letter, with an upright position), so Illustrator can tell which letters it is and keeps it as live text instead of turning it into shapes. Letters outside the Western set (like Ő) still come through.

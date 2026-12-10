@@ -28,8 +28,11 @@ const TextOutlines = {
       const files = await fontFilesFor(font, weight, italic);
       for (const f of files) {
         try {
-          let ft = window.fontkit.create(f.data, f.postscript || undefined);
+          // open the file as it is (fontkit only accepts a name for collections and variable fonts), then pick
+          // the face from a collection, or the weight from a variable font
+          let ft = window.fontkit.create(f.data);
           if (ft && ft.fonts && !ft.glyphForCodePoint) ft = ft.fonts.find((x) => x.postscriptName === f.postscript) || ft.fonts[0];
+          ft = fontInstance(ft, f.postscript, weight);
           if (ft && ft.glyphForCodePoint) e.fonts.push(ft);
           if (italic && !f.italic) e.synthItalic = true;
         } catch (err) { console.warn('Couldn’t read font file', f.name, err); }
@@ -72,6 +75,20 @@ async function fontFilesFor(font, weight, italic) {
   const css = await (await fetch(`https://fonts.googleapis.com/css2?family=${fam}:ital,wght@${italic ? 1 : 0},${weight}&display=swap`)).text();
   const urls = [...css.matchAll(/\/\*\s*(latin(?:-ext)?)\s*\*\/[^}]*?url\(([^)]+)\)/g)].sort((a, b) => (a[1] === 'latin' ? -1 : 1) - (b[1] === 'latin' ? -1 : 1)).map((m) => m[2]);
   return Promise.all(urls.slice(0, 2).map(async (u) => ({ name: u, italic, data: new Uint8Array(await (await fetch(u)).arrayBuffer()) })));
+}
+/* A variable font (one file holding every weight): the instance for this weight, or the named one asked for. */
+function fontInstance(ft, postscript, weight) {
+  const axes = ft?.variationAxes;
+  if (!axes || !Object.keys(axes).length || typeof ft.getVariation !== 'function') return ft;
+  try {
+    const named = ft.namedVariations || {};
+    for (const [name, coords] of Object.entries(named)) {
+      const ps = `${String(ft.familyName || '').replace(/\s+/g, '')}-${String(name).replace(/\s+/g, '')}`;
+      if (postscript && (ps === postscript || name === postscript)) return ft.getVariation(coords);
+    }
+    if (axes.wght) return ft.getVariation({ wght: clamp(weight, axes.wght.min, axes.wght.max) });
+  } catch (err) { console.warn('Variable font instance', err); }
+  return ft;
 }
 function textNeedsOutlines(L) { return !!(L.warp && L.warp.type && L.warp.type !== 'none'); }
 
