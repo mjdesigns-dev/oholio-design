@@ -43,9 +43,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS 26 has Xcode 26, which turns build/icon.icon into the icon macOS Tahoe draws without a gray tile
-          - os: macos-26
+          # macOS 26 has Xcode 26, which turns build/icon.icon into the icon macOS Tahoe draws without a gray tile.
+          # It runs on GitHub's Intel Macs, which build the Apple-silicon app just the same: the Apple-silicon Macs
+          # are often short on capacity, and jobs waiting for one get cancelled. npm_arch makes npm fetch the
+          # Apple-silicon versions of the native parts (sharp, used by Remove background); a check below confirms it.
+          - os: macos-26-intel
             target: --mac
+            npm_arch: arm64
           - os: windows-latest
             target: --win
     runs-on: ${{ matrix.os }}
@@ -56,6 +60,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: matrix.npm_arch == ''
+      - run: npm ci
+        if: matrix.npm_arch != ''
+        env:
+          npm_config_arch: ${{ matrix.npm_arch }}
       - name: Build the app
         run: npx electron-builder ${{ matrix.target }} --publish never
         env:
@@ -72,6 +81,13 @@ jobs:
           test -f "$APP/Resources/Assets.car"
           test -f "$APP/Resources/icon.icns"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$APP/Info.plist")" = "Icon"
+          # the app's native parts must be Apple-silicon ones (Remove background needs them)
+          U="$APP/Resources/app.asar.unpacked/node_modules"
+          file "$U"/sharp/build/Release/*.node
+          file "$U"/sharp/build/Release/*.node | grep -q arm64
+          ls "$U"/sharp/vendor/*/ | grep -q darwin-arm64
+          test -d "$U/onnxruntime-node/bin/napi-v3/darwin/arm64"
+          file "$APP/MacOS/Oholio Design" | grep -q arm64
       - name: Check the Windows files
         if: runner.os == 'Windows'
         shell: bash
