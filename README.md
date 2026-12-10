@@ -192,6 +192,20 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.18
+
+- **Export for Illustrator (.ai).** In **Export**, choose **AI** (or **File › Export for Illustrator…**). Each artboard becomes an Illustrator file the same size (1 pixel = 1 point). Inside, it's a PDF, the same way Inkscape saves .ai files, and Illustrator opens it with everything editable:
+  - Every layer is its own named Illustrator layer, in the same order.
+  - Shapes and vector shapes are vector paths with their fill (solid, linear or radial gradient, including see-through ends) and border.
+  - Text is real text in its font, one piece per line. Illustrator shows it in that font when the font is installed on your computer (most of the app's fonts are free at fonts.google.com). Choose **Text as outlines** for letter shapes that look exactly right on any computer but can't be retyped. Curved and warped text always comes in as outlines.
+  - Photos are images, placed and turned like your layer; frames are clipping masks; Points gradients are the blend clipped to the shape.
+  - Opacity and blend modes carry over. Shadows, glows, photo filters and fades come in as pictures under the vector parts.
+- **Open Illustrator files and PDFs.** **File › Open…** (or drag the file onto the home screen) opens a .ai or .pdf as a new design, with an artboard for each page. Drag one onto an open design to place its artwork there as a group, sized to fit.
+  - Paths come in as vector shapes you can edit, photos as photo layers (clipping masks become frames), text as editable text joined into lines and paragraphs, and Illustrator layers as named groups. Gradients and page colors come through.
+  - Text uses the same font if your computer has it (installed fonts included), or the closest match; a note lists any fonts that were swapped. Gradients with more than two colors and pattern fills come in as pictures inside their shapes; opacity masks are left out.
+  - The .ai has to have been saved with **Create PDF Compatible File** ticked (Illustrator's normal setting). If not, open it in Illustrator, choose **File › Save As**, pick **Illustrator**, tick that box and save. Very old .ai files and EPS files can't be opened.
+- Text outlines (Create outlines, warps) and Photoshop font names now use the same weight the canvas shows when a font doesn't have the exact one (asking for 700 when only 600 and 800 exist picks 800, like the browser).
+
 ## What's new in v0.17
 
 - **Export to Photoshop (PSD).** In **Export**, choose **PSD**. Each artboard becomes a Photoshop file the same size, with one Photoshop layer for each layer in your design, in the same order, and groups as folders. Opacity, blend modes and hidden layers carry over, and the artboard color is its own layer.
@@ -447,7 +461,7 @@ The editor is plain JavaScript with no build step: edit a file in `src/`, then c
 
 - **AI Cutout** uses `@imgly/background-removal-node` (AGPL-3.0). Fine for your own and in-house use. Before selling Oholio Design or giving it to others, buy IMG.LY's commercial license or swap in a permissively licensed model such as BiRefNet (MIT). The swap only touches the `remove-bg` handler in `main.js`.
 - **Image Trace** uses imagetracer.js (public domain). **Pathfinder** uses paper.js (MIT).
-- **Letter outlines** (warps, Create outlines) use fontkit (MIT), bundled for the browser in `src/vendor/fontkit.min.js`. **QR codes** use qrcode-generator (MIT). **Photoshop export** uses ag-psd (MIT), in `src/vendor/ag-psd.js` (to update it: `npm install ag-psd@<version> --save-dev`, then copy `node_modules/ag-psd/dist/bundle.js` there). Licenses are next to each file in `src/vendor`.
+- **Letter outlines** (warps, Create outlines) use fontkit (MIT), bundled for the browser in `src/vendor/fontkit.min.js`. **QR codes** use qrcode-generator (MIT). **Photoshop export** uses ag-psd (MIT), in `src/vendor/ag-psd.js` (to update it: `npm install ag-psd@<version> --save-dev`, then copy `node_modules/ag-psd/dist/bundle.js` there). **Opening Illustrator files and PDFs** uses pdf.js 6.5.438 (Mozilla, Apache 2.0), in `src/vendor/pdfjs/` (to update it: `npm pack pdfjs-dist@<version>`, then copy `build/pdf.min.mjs` and `build/pdf.worker.min.mjs` from the package there). Licenses are next to each file in `src/vendor`.
 - **Icons** come from Iconify's public API, limited to sets licensed MIT, Apache 2.0 or ISC (no credit required, commercial use allowed).
 - **AI Image** talks to OpenAI with your own API key; pictures are yours to use under OpenAI's terms. Your description and reference images go to OpenAI only when you press Generate.
 - Bundled fonts are SIL Open Font License, packaged from Fontsource. Satoshi is downloaded from Fontshare under the ITF Free Font License and isn't redistributed in this project.

@@ -46,7 +46,10 @@ function loadAgPsd() {
 const psdRGB = (hex) => { const c = hexToRgb(hex && hex !== 'transparent' ? hex : '#000000'); return { r: c.r, g: c.g, b: c.b }; };
 const psdPx = (v) => ({ units: 'Pixels', value: Math.round(v * 100) / 100 });
 function psdFontName(L) {
-  const w = clamp(Math.round((L.weight || 400) / 100) * 100, 100, 900), it = !!L.italic;
+  // the face the canvas actually shows for this weight
+  const want = clamp(Math.round((L.weight || 400) / 100) * 100, 100, 900), it = !!L.italic;
+  const bundled = typeof BUNDLED_FONTS !== 'undefined' ? BUNDLED_FONTS.find((f) => f.name === L.font) : null;
+  const w = bundled ? cssWeightPick(bundled.weights, want) : want;
   const sys = PSD_SYSTEM_FONTS[L.font];
   if (sys) return sys(w, it);
   const wn = PSD_WEIGHTS[w] || 'Regular';

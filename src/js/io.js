@@ -18,7 +18,7 @@ function canvasDataURL(c) {
 const IO = {
   async openDialog() {
     if (isNative()) {
-      const f = await window.oholiNative.openFile({ filters: [{ name: 'Images and Oholio Design projects', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', PROJECT_EXT, 'ochre', 'json'] }] });
+      const f = await window.oholiNative.openFile({ filters: [{ name: 'Images, Illustrator files, PDFs and Oholio Design projects', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ai', 'pdf', PROJECT_EXT, 'ochre', 'json'] }] });
       if (f) await IO.handleBlob(new Blob([f.data]), f.name, f.path);
       return;
     }
@@ -41,6 +41,14 @@ const IO = {
       catch (err) { console.error(err); toast('That file isn’t a project Oholio Design can read.', 'error'); }
       return;
     }
+    // Illustrator files and PDFs: opened as a new design, or placed into the open one when dropped onto it
+    if (/\.(ai|pdf)$/.test(lower) || blob.type === 'application/pdf') {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (!App.doc || UI.homeOpen() || (path && !at)) await openVectorFile(bytes, name, path);
+      else await placeVectorFile(bytes, name, at);
+      return;
+    }
+    if (/\.(eps|ps)$/.test(lower)) { toast(`“${name}” is an EPS file, which can’t be opened here. In Illustrator, save it as a PDF, or as an .ai file with “Create PDF Compatible File” ticked.`, 'error', 9000); return; }
     let c;
     const typed = blob.type ? blob : new Blob([blob], { type: mimeFromName(lower) });
     try { c = await blobToCanvas(typed); }
@@ -251,11 +259,39 @@ const IO = {
     return saved;
   },
 
-  async exportImage({ format = 'png', scale = 1, quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality = 'print', pdfMode = 'combined', psdText = 'editable' }) {
+  /* Illustrator: one .ai per artboard, vectors and text editable (see aiexport.js) */
+  async exportAI({ ids, which = 'current', textMode = 'editable' }) {
+    if (App.editingTextId) commitTextEdit();
+    if (App.crop) applyCrop();
+    const abs = IO.exportArtboards(ids, which);
+    if (!abs.length) return null;
+    const names = IO.exportNames(abs, 'ai');
+    const files = [], notes = new Set();
+    busy(true, 'Making an Illustrator file…'); await nextFrame();
+    try {
+      for (let i = 0; i < abs.length; i++) {
+        if (abs.length > 1) { busy(true, `Making Illustrator file ${i + 1} of ${abs.length}…`); await nextFrame(); }
+        const r = await buildAI(abs[i], { textMode });
+        r.notes.forEach((n) => notes.add(n));
+        files.push({ blob: r.blob, name: names[i] });
+      }
+    } catch (err) { console.error(err); toast('Couldn’t make the Illustrator file: ' + (err?.message || err), 'error', 7000); return null; }
+    finally { busy(false); }
+    const saved = await IO.saveFiles(files, 'Illustrator files');
+    if (saved && notes.size) {
+      const list = [...notes], out = list.filter((n) => n.includes('outlines')), pics = list.filter((n) => !n.includes('outlines'));
+      const say = (a) => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];
+      toast(`In Illustrator, everything stays editable${pics.length ? `; ${say(pics)} come in as pictures` : ''}${out.length ? `; ${say(out.map((n) => n.replace(' (as outlines)', '')))} come in as letter outlines` : ''}.`, 'info', 8000);
+    }
+    return saved;
+  },
+
+  async exportImage({ format = 'png', scale = 1, quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality = 'print', pdfMode = 'combined', psdText = 'editable', aiText = 'editable' }) {
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
     if (format === 'pdf') return IO.exportPDF({ ids, which, quality: pdfQuality, mode: pdfMode });
     if (format === 'psd') return IO.exportPSD({ ids, which, scale, textMode: psdText });
+    if (format === 'ai') return IO.exportAI({ ids, which, textMode: aiText });
     const abs = layerOnly ? [AB()] : IO.exportArtboards(ids, which);
     if (!abs.length) return null;
     const names = layerOnly ? [safeName(App.doc.name) + '-layer.' + format] : IO.exportNames(abs, format);

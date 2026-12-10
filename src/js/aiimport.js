@@ -1,0 +1,942 @@
+/* Oholio Design — open Illustrator (.ai) and PDF files as editable designs.
+   Illustrator saves a full PDF copy of the artwork inside every .ai file (unless "Create PDF Compatible File" was
+   turned off), so both open the same way. pdf.js (Mozilla, Apache 2.0) reads the file; this walks its list of
+   drawing instructions for each page and rebuilds them as Oholio layers:
+     · each page → an artboard the same size (1 pt = 1 px)
+     · paths → vector layers (one per object or group), with their fills, strokes and gradients
+     · pictures → photo layers, placed and turned like the original; clipping masks → frames
+     · text → editable text layers, joined into lines and paragraphs, in the closest font this computer has
+     · the PDF's layers (Illustrator layers) → named groups
+   What has no Oholio equivalent comes in as close as possible: gradients with many colors and pattern fills
+   become pictures inside their shape, opacity masks are left out, mesh gradients take their average color. */
+'use strict';
+
+const PDFI = { mod: null, maxPages: 40 };
+async function loadPdfJs() {
+  if (PDFI.mod) return PDFI.mod;
+  const base = document.baseURI;
+  const m = await import(new URL('vendor/pdfjs/pdf.min.mjs', base).href);
+  m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', base).href;
+  PDFI.mod = m;
+  return m;
+}
+/* 2D affine matrices [a b c d e f]; pm(m, n) applies n first, then m */
+const pm = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+const pap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+function pinv(m) {
+  const d = m[0] * m[3] - m[1] * m[2];
+  if (!d) return null;
+  return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d];
+}
+const pscale = (m) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+
+/* ---------- pieces ---------- */
+/* pdf.js path data (moveTo 0, lineTo 1, curveTo 2, quadraticCurveTo 3, closePath 4) → Oholio subpaths in design space */
+function pdfPathSubs(data, M, close = false) {
+  const subs = [];
+  let cur = null, sx = 0, sy = 0, px = 0, py = 0;
+  const N = (x, y) => { const [X, Y] = pap(M, x, y); return { x: X, y: Y, ix: X, iy: Y, ox: X, oy: Y }; };
+  const begin = (x, y) => { cur = { closed: false, nodes: [N(x, y)] }; subs.push(cur); sx = x; sy = y; };
+  const ensure = () => { if (!cur || cur.closed) begin(px, py); };
+  const shut = (s) => {
+    s.closed = true;
+    const n = s.nodes;
+    if (n.length > 1) { const a = n[0], b = n[n.length - 1]; if (Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6) { a.ix = b.ix; a.iy = b.iy; n.pop(); } }
+  };
+  const d = data || [];
+  for (let i = 0; i < d.length;) {
+    switch (d[i++]) {
+      case 0: { const x = d[i++], y = d[i++]; begin(x, y); px = x; py = y; break; }
+      case 1: { const x = d[i++], y = d[i++]; ensure(); cur.nodes.push(N(x, y)); px = x; py = y; break; }
+      case 2: {
+        const x1 = d[i++], y1 = d[i++], x2 = d[i++], y2 = d[i++], x = d[i++], y = d[i++];
+        ensure();
+        const last = cur.nodes[cur.nodes.length - 1];
+        [last.ox, last.oy] = pap(M, x1, y1);
+        const n = N(x, y); [n.ix, n.iy] = pap(M, x2, y2);
+        cur.nodes.push(n); px = x; py = y; break;
+      }
+      case 3: {
+        const qx = d[i++], qy = d[i++], x = d[i++], y = d[i++];
+        ensure();
+        const last = cur.nodes[cur.nodes.length - 1];
+        [last.ox, last.oy] = pap(M, px + (qx - px) * 2 / 3, py + (qy - py) * 2 / 3);
+        const n = N(x, y); [n.ix, n.iy] = pap(M, x + (qx - x) * 2 / 3, y + (qy - y) * 2 / 3);
+        cur.nodes.push(n); px = x; py = y; break;
+      }
+      case 4: if (cur && !cur.closed) shut(cur); px = sx; py = sy; break;
+      default: i = d.length;
+    }
+  }
+  if (close && cur && !cur.closed) shut(cur);
+  return subs.filter((s) => s.nodes.length > 1);
+}
+function pdfBounds(subs) {
+  if (!subs.length) return null;
+  const b = subBounds(subs);
+  return Number.isFinite(b.x) ? b : null;
+}
+const pdfRectSub = (x, y, w, h) => [{ closed: true, nodes: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([X, Y]) => ({ x: X, y: Y, ix: X, iy: Y, ox: X, oy: Y })) }];
+/* an axis-aligned rectangle? (its bounds then say everything about it) */
+function pdfIsRect(subs) {
+  if (subs.length !== 1) return false;
+  const n = subs[0].nodes;
+  if (n.length !== 4) return false;
+  const straight = n.every((p) => p.ix === p.x && p.iy === p.y && p.ox === p.x && p.oy === p.y);
+  if (!straight) return false;
+  const e = 0.01;
+  for (let i = 0; i < 4; i++) { const a = n[i], b = n[(i + 1) % 4]; if (Math.abs(a.x - b.x) > e && Math.abs(a.y - b.y) > e) return false; }
+  return true;
+}
+
+/* pictures */
+function pdfImageCanvas(img) {
+  if (!img || !img.width || !img.height) return null;
+  const c = newCanvas(img.width, img.height), x = c.getContext('2d');
+  if (img.bitmap) { x.drawImage(img.bitmap, 0, 0); return c; }
+  if (!img.data) return null;
+  const id = x.createImageData(img.width, img.height), d = id.data, s = img.data, n = img.width * img.height;
+  if (img.kind === 3) d.set(s.subarray(0, n * 4));
+  else if (img.kind === 2) for (let i = 0, j = 0; i < n; i++, j += 3) { d[i * 4] = s[j]; d[i * 4 + 1] = s[j + 1]; d[i * 4 + 2] = s[j + 2]; d[i * 4 + 3] = 255; }
+  else {
+    const rb = (img.width + 7) >> 3;
+    for (let y = 0; y < img.height; y++) for (let X = 0; X < img.width; X++) {
+      const v = (s[y * rb + (X >> 3)] >> (7 - (X & 7))) & 1 ? 255 : 0, k = (y * img.width + X) * 4;
+      d[k] = d[k + 1] = d[k + 2] = v; d[k + 3] = 255;
+    }
+  }
+  x.putImageData(id, 0, 0);
+  return c;
+}
+/* a stencil mask (a one-color picture): painted where the mask is 0, in the current fill color */
+function pdfMaskCanvas(img, color) {
+  if (!img || !img.width || !img.height) return null;
+  const c = newCanvas(img.width, img.height), x = c.getContext('2d');
+  if (img.bitmap) x.drawImage(img.bitmap, 0, 0);
+  else if (img.data) {
+    const id = x.createImageData(img.width, img.height), d = id.data, s = img.data, rb = (img.width + 7) >> 3;
+    for (let y = 0; y < img.height; y++) for (let X = 0; X < img.width; X++) d[(y * img.width + X) * 4 + 3] = (s[y * rb + (X >> 3)] >> (7 - (X & 7))) & 1 ? 0 : 255;
+    x.putImageData(id, 0, 0);
+  } else return null;
+  x.globalCompositeOperation = 'source-in'; x.fillStyle = color || '#000000'; x.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+
+/* gradients: pdf.js gives sampled color stops ([t, '#rrggbb' | 'transparent']) and the shading's geometry */
+function pdfRGBA(s) {
+  if (!s || s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+  const c = hexToRgb(s); return { r: c.r, g: c.g, b: c.b, a: 1 };
+}
+function pdfStopAt(stops, t) {
+  if (!stops?.length) return { r: 0, g: 0, b: 0, a: 1 };
+  if (t <= stops[0][0]) return pdfRGBA(stops[0][1]);
+  for (let i = 1; i < stops.length; i++) {
+    if (t <= stops[i][0]) {
+      const [t0, c0] = stops[i - 1], [t1, c1] = stops[i];
+      const u = t1 > t0 ? (t - t0) / (t1 - t0) : 1, A = pdfRGBA(c0), B = pdfRGBA(c1);
+      // a see-through stop takes its neighbor's color, so fading to clear doesn't pass through black
+      const ca = A.a ? A : B, cb = B.a ? B : A;
+      return { r: ca.r + (cb.r - ca.r) * u, g: ca.g + (cb.g - ca.g) * u, b: ca.b + (cb.b - ca.b) * u, a: A.a + (B.a - A.a) * u };
+    }
+  }
+  return pdfRGBA(stops[stops.length - 1][1]);
+}
+/* where on the gradient (0–1) a point in the shading's own space falls */
+function pdfShadeT(ir, x, y) {
+  const [x0, y0] = ir[4], [x1, y1] = ir[5];
+  if (ir[1] === 'axial') {
+    const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1;
+    return clamp(((x - x0) * dx + (y - y0) * dy) / L2, 0, 1);
+  }
+  const r0 = ir[6] || 0, r1 = ir[7] || 0;
+  const cdx = x1 - x0, cdy = y1 - y0, dr = r1 - r0, pdx = x - x0, pdy = y - y0;
+  const a = cdx * cdx + cdy * cdy - dr * dr, b = pdx * cdx + pdy * cdy + r0 * dr, c = pdx * pdx + pdy * pdy - r0 * r0;
+  let t;
+  if (Math.abs(a) < 1e-9) t = b ? c / (2 * b) : 0;
+  else {
+    const disc = b * b - a * c;
+    if (disc < 0) return 1;
+    const s = Math.sqrt(disc), t1 = (b + s) / a, t2 = (b - s) / a;
+    t = r0 + Math.max(t1, t2) * dr >= 0 ? Math.max(t1, t2) : Math.min(t1, t2);
+  }
+  return clamp(t, 0, 1);
+}
+/* the color at a design point, with an optional soft mask (a gray gradient with the same shape) for alpha */
+function pdfGradColor(G, x, y) {
+  const [px, py] = pap(G.inv, x, y);
+  const t = pdfShadeT(G.ir, px, py), c = pdfStopAt(G.ir[3], t);
+  if (G.mask) { const m = pdfStopAt(G.mask[3], t); c.a *= m.r / 255; }
+  return c;
+}
+const pdfHex = (c) => (c.a < 0.02 ? 'transparent' : rgbToHex(Math.round(c.r), Math.round(c.g), Math.round(c.b)));
+function pdfGradAverage(G, box) {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { const c = pdfGradColor(G, box.x + box.w * i / 4, box.y + box.h * j / 4); if (c.a > 0.02) { r += c.r; g += c.g; b += c.b; n++; } }
+  return n ? rgbToHex(Math.round(r / n), Math.round(g / n), Math.round(b / n)) : '#888888';
+}
+/* An Oholio gradient (two colors and where they meet) that looks the same over `box`, or null when the original
+   has more going on than that (then it comes in as a picture inside its shape). */
+function pdfFitGradient(G, box) {
+  const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  const mix = (A, B, u) => ({ r: A.r + (B.r - A.r) * u, g: A.g + (B.g - A.g) * u, b: A.b + (B.b - A.b) * u, a: A.a + (B.a - A.a) * u });
+  const diff = (A, B) => Math.max(Math.abs(A.r - B.r) * A.a, Math.abs(A.g - B.g) * A.a, Math.abs(A.b - B.b) * A.a, Math.abs(A.a - B.a) * 255);
+  const model = (c1, c2, mid, u) => { const M = mix(c1, c2, 0.5); return u < mid ? mix(c1, M, u / mid) : mix(M, c2, (u - mid) / (1 - mid)); };
+  const bestMid = (c1, c2, sample) => {
+    const M = mix(c1, c2, 0.5); let best = 0.5, err = Infinity;
+    for (let u = 0.04; u <= 0.961; u += 0.02) { const e = diff(sample(u), M); if (e < err) { err = e; best = u; } }
+    return best;
+  };
+  const TOL = 30;
+  if (G.ir[1] === 'axial') {
+    // the direction colors change in, on the page
+    const [p0x, p0y] = G.ir[4], [p1x, p1y] = G.ir[5];
+    // gradient of t in design space (isolines are perpendicular to it even when the shading is stretched)
+    const L2 = (p1x - p0x) ** 2 + (p1y - p0y) ** 2 || 1, iv = G.inv;
+    const gx = ((p1x - p0x) * iv[0] + (p1y - p0y) * iv[1]) / L2, gy = ((p1x - p0x) * iv[2] + (p1y - p0y) * iv[3]) / L2;
+    const gl = Math.hypot(gx, gy);
+    if (!gl || !Number.isFinite(gl)) return null;
+    const vx = gx / gl, vy = gy / gl;
+    const angle = Math.atan2(vx, -vy) / DEG;
+    const len = Math.abs((box.w / 2) * vx) + Math.abs((box.h / 2) * vy);
+    const sample = (u) => pdfGradColor(G, c.x + vx * len * (2 * u - 1), c.y + vy * len * (2 * u - 1));
+    const c1 = sample(0), c2 = sample(1), mid = bestMid(c1, c2, sample);
+    let err = 0;
+    for (let u = 0; u <= 1.0001; u += 0.05) err = Math.max(err, diff(sample(u), model(c1, c2, mid, u)));
+    if (err > TOL) return null;
+    return { type: 'linear', color: pdfHex(c1), color2: pdfHex(c2), angle: Math.round(((angle % 360) + 360) % 360 * 10) / 10, mid: Math.round(mid * 100) };
+  }
+  // radial: Oholio's runs from the middle of the box out to half its longer side
+  const R = Math.max(box.w, box.h) / 2;
+  const dirs = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4)]);
+  const at = (u, d) => pdfGradColor(G, c.x + d[0] * R * u, c.y + d[1] * R * u);
+  const avg = (u) => { const cs = dirs.map((d) => at(u, d)); const n = cs.length; return cs.reduce((s, q) => ({ r: s.r + q.r / n, g: s.g + q.g / n, b: s.b + q.b / n, a: s.a + q.a / n }), { r: 0, g: 0, b: 0, a: 0 }); };
+  const c1 = avg(0), c2 = avg(1), mid = bestMid(c1, c2, avg);
+  let err = 0;
+  for (let u = 0; u <= 1.0001; u += 0.1) for (const d of dirs) err = Math.max(err, diff(at(u, d), model(c1, c2, mid, u)));
+  if (err > TOL) return null;
+  return { type: 'radial', color: pdfHex(c1), color2: pdfHex(c2), angle: 90, mid: Math.round(mid * 100) };
+}
+/* the gradient drawn into a picture covering `box` (design units) */
+function pdfGradCanvas(G, box, k) {
+  const w = Math.max(1, Math.round(box.w * k)), h = Math.max(1, Math.round(box.h * k));
+  const c = newCanvas(w, h), x = c.getContext('2d');
+  x.setTransform(k, 0, 0, k, -box.x * k, -box.y * k);
+  x.transform(...G.M);
+  const ir = G.ir;
+  const g = ir[1] === 'axial' ? x.createLinearGradient(ir[4][0], ir[4][1], ir[5][0], ir[5][1]) : x.createRadialGradient(ir[4][0], ir[4][1], ir[6] || 0, ir[5][0], ir[5][1], ir[7] || 0);
+  const ts = new Set(ir[3].map((s) => s[0]));
+  if (G.mask) G.mask[3].forEach((s) => ts.add(s[0]));
+  for (const t of [...ts].sort((a, b) => a - b)) {
+    const col = pdfStopAt(ir[3], t);
+    if (G.mask) col.a *= pdfStopAt(G.mask[3], t).r / 255;
+    g.addColorStop(clamp(t, 0, 1), `rgba(${Math.round(col.r)},${Math.round(col.g)},${Math.round(col.b)},${col.a})`);
+  }
+  x.fillStyle = g;
+  const inv = pinv(pm([k, 0, 0, k, -box.x * k, -box.y * k], G.M));
+  if (inv) {
+    // fill exactly the picture's area, in the shading's own space
+    const pts = [[0, 0], [w, 0], [w, h], [0, h]].map(([X, Y]) => pap(inv, X, Y));
+    x.beginPath(); pts.forEach(([X, Y], i) => (i ? x.lineTo(X, Y) : x.moveTo(X, Y))); x.closePath(); x.fill();
+  }
+  return c;
+}
+
+/* ---------- fonts: the PDF's font → the closest one this computer has ---------- */
+const PDF_FONT_ALIASES = {
+  arial: ['Arial', 'Helvetica', 'Inter'], helvetica: ['Helvetica', 'Arial', 'Inter'], helveticaneue: ['Helvetica Neue', 'Helvetica', 'Arial', 'Inter'],
+  timesnewroman: ['Times New Roman', 'Times', 'Lora'], times: ['Times', 'Times New Roman', 'Lora'], timesroman: ['Times', 'Times New Roman', 'Lora'],
+  myriad: ['Myriad Pro', 'Inter'], myriadpro: ['Myriad Pro', 'Inter'], minion: ['Minion Pro', 'Lora'], minionpro: ['Minion Pro', 'Lora'],
+  courier: ['Courier', 'Courier New', 'Space Mono'], couriernew: ['Courier New', 'Courier', 'Space Mono'], georgia: ['Georgia', 'Lora'],
+  verdana: ['Verdana', 'Inter'], tahoma: ['Tahoma', 'Inter'], futura: ['Futura', 'Montserrat'], gillsans: ['Gill Sans', 'Lato'],
+  calibri: ['Calibri', 'Lato'], cambria: ['Cambria', 'Merriweather'], garamond: ['Garamond', 'EB Garamond', 'Lora'], impact: ['Impact', 'Anton'],
+  symbol: ['Symbol', 'Inter'], zapfdingbats: ['Zapf Dingbats', 'Inter'],
+};
+function pdfFontChoice(f) {
+  const raw = String(f?.name || '').replace(/^[A-Z]{6}\+/, '').trim();
+  const cut = raw.search(/[-,]/);
+  let fam = cut > 0 ? raw.slice(0, cut) : raw, style = cut > 0 ? raw.slice(cut + 1) : '';
+  // style words glued to the family (ArialBold, Arial-BoldMT, TimesNewRomanPSMT)
+  const glued = fam.match(/^(.*?)(Thin|ExtraLight|UltraLight|Light|Regular|Book|Roman|Medium|SemiBold|DemiBold|ExtraBold|UltraBold|Bold|Heavy|Black|Italic|Oblique)+$/);
+  if (glued && glued[1].length > 2) { style = fam.slice(glued[1].length) + style; fam = glued[1]; }
+  fam = fam.replace(/(PSMT|PS|MT|Std|LT|OT)$/, '');
+  const words = fam.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/_/g, ' ').trim() || 'Inter';
+  let weight = styleToWeight(style);
+  if (!style || weight === 400) { if (f?.black) weight = 900; else if (f?.bold) weight = Math.max(weight, 700); }
+  const italic = /italic|oblique/i.test(style) || !!f?.italic;
+  const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const pool = [...BUNDLED_FONTS.map((b) => b.name), ...Fonts.extra.map((e) => e.name), ...Fonts.local.keys()];
+  const has = (n) => pool.find((p) => norm(p) === norm(n));
+  let font = has(words) || has(fam) || (has(words.replace(/ Pro$| Std$| Display$| Text$/, '')));
+  let exact = !!font;
+  if (!font) for (const n of PDF_FONT_ALIASES[norm(words)] || PDF_FONT_ALIASES[norm(fam)] || []) { const m = has(n); if (m) { font = m; break; } }
+  if (!font) font = f?.isMonospace ? 'Space Mono' : f?.isSerifFont ? 'Lora' : 'Inter';
+  const w = cssWeightPick(fontInfo(font).weights || [400, 700], weight);
+  return { font, weight: w ?? 400, italic, exact, from: words };
+}
+
+/* ---------- one page: walk the drawing instructions ---------- */
+async function pdfPageItems(pdfjs, page, oc, notes) {
+  const OPS = pdfjs.OPS;
+  const vp = page.getViewport({ scale: 1 });
+  const D = vp.transform;                       // PDF space → the page as the design sees it (y down, origin top-left)
+  const ol = await page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE });
+  const fn = ol.fnArray, args = ol.argsArray;
+  // everything the page draws with (pictures, gradients, fonts) has to arrive from the reader first
+  const objs = new Map();
+  const want = new Set();
+  for (let i = 0; i < fn.length; i++) {
+    const a = args[i];
+    if (fn[i] === OPS.dependency || fn[i] === OPS.setFont || fn[i] === OPS.paintImageXObject || fn[i] === OPS.shadingFill || fn[i] === OPS.paintImageXObjectRepeat) { if (typeof a?.[0] === 'string') want.add(a[0]); }
+    else if ((fn[i] === OPS.setFillColorN || fn[i] === OPS.setStrokeColorN) && a?.[0] !== 'TilingPattern' && typeof a?.[1] === 'string') want.add(a[1]);
+    else if (fn[i] === OPS.paintImageMaskXObject && typeof a?.[0]?.data === 'string') want.add(a[0].data);
+    else if (fn[i] === OPS.setGState) for (const [k, v] of a?.[0] || []) if (k === 'Font' && typeof v?.[0] === 'string') want.add(v[0]);
+  }
+  const fetchObj = (id) => new Promise((res) => {
+    const store = id.startsWith('g_') ? page.commonObjs : page.objs;
+    let done = false;
+    const end = (v) => { if (!done) { done = true; clearTimeout(t); res(v); } };
+    const t = setTimeout(() => end(null), 10000);
+    try { store.get(id, (d) => end(d), () => end(null)); } catch (_) { end(null); }
+  });
+  await Promise.all([...want].map(async (id) => objs.set(id, await fetchObj(id))));
+
+  const items = [];
+  const page0 = { x: 0, y: 0, w: vp.width, h: vp.height };
+  let st = {
+    ctm: D, base: D, fill: '#000000', fillPat: null, stroke: '#000000', strokePat: null, lw: 1, cap: 0, join: 0, dash: null,
+    fa: 1, sa: 1, bm: 'source-over', clips: [], smask: null, group: 0, gAlpha: 1, gBlend: null,
+    font: null, size: 0, cs: 0, ws: 0, hs: 1, lead: 0, rise: 0, tr: 0, tm: [1, 0, 0, 1, 0, 0], x: 0, y: 0, lineX: 0, lineY: 0, pendingClip: null,
+  };
+  const stack = [];
+  let depth = 0, blockSeq = 0, groupSeq = 0;
+  const blocks = [0];
+  const mc = [], groups = [];
+  let mask = null, pendingMask = null;
+  const visible = () => mc.every((m) => m.visible !== false);
+  const ocName = () => { for (let i = mc.length - 1; i >= 0; i--) if (mc[i].oc) return mc[i].oc; return null; };
+  const save = () => { stack.push(st); st = { ...st }; depth++; blocks[depth] = ++blockSeq; };
+  const restore = () => { if (stack.length) st = stack.pop(); depth = Math.max(0, depth - 1); };
+  const emit = (it) => {
+    if (mask) { mask.items.push(it); return; }
+    if (!visible()) return;
+    it.oc = ocName(); it.key = blocks.slice(1, depth + 1); it.clips = st.clips; it.group = st.group;
+    it.alpha = clamp((it.alpha ?? 1) * st.gAlpha, 0, 1); it.blend = st.bm !== 'source-over' ? st.bm : st.gBlend || 'source-over';
+    it.smask = st.smask; it.z = items.length;
+    items.push(it);
+  };
+  const patOf = (a) => {
+    if (a[0] === 'TilingPattern') { notes.add('pattern fills (as a flat color)'); return { tiling: true, color: typeof a[1] === 'string' ? a[1] : null }; }
+    const ir = objs.get(a[1]);
+    if (!ir) return null;
+    return { ir, M: a[2] ? pm(st.base, a[2]) : st.base };
+  };
+  const fillSpec = () => {
+    if (st.fillPat) {
+      const p = st.fillPat;
+      if (p.tiling) return { kind: 'solid', color: p.color || '#888888' };
+      if (p.ir?.[0] === 'RadialAxial') return { kind: 'grad', ir: p.ir, M: p.M };
+      if (p.ir?.[0] === 'Mesh') { notes.add('mesh gradients (as their average color)'); return { kind: 'solid', color: pdfMeshAverage(p.ir) }; }
+      return { kind: 'solid', color: '#888888' };
+    }
+    return st.fill === 'transparent' ? null : { kind: 'solid', color: st.fill };
+  };
+  const strokeColor = () => {
+    if (st.strokePat) { const p = st.strokePat; if (p.ir?.[0] === 'RadialAxial') { const s = p.ir[3]; return s.length ? s[Math.floor(s.length / 2)][1] : '#000000'; } return p.color || '#888888'; }
+    return st.stroke === 'transparent' ? null : st.stroke;
+  };
+  const FILL_RULE = { [OPS.fill]: 'nonzero', [OPS.eoFill]: 'evenodd', [OPS.fillStroke]: 'nonzero', [OPS.eoFillStroke]: 'evenodd', [OPS.closeFillStroke]: 'nonzero', [OPS.closeEOFillStroke]: 'evenodd', [OPS.rawFillPath]: 'nonzero' };
+  const STROKES = new Set([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
+  const CLOSES = new Set([OPS.closeStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
+  const pushClip = (subs, rule) => { if (subs.length) st.clips = st.clips.concat([{ subs, rule }]); };
+  const emitImage = (canvas, alpha) => { if (canvas) emit({ kind: 'image', canvas, M: st.ctm, alpha }); };
+  const moveText = (x, y) => { st.x = st.lineX += x; st.y = st.lineY += y; };
+  const showText = (glyphs) => {
+    const f = st.font;
+    if (!f || !st.size || !Array.isArray(glyphs)) return;
+    const fm0 = (f.fontMatrix || [0.001])[0], was = st.size * fm0, hs = st.hs;
+    const pieces = [];
+    let x = 0, cur = null;
+    for (const g of glyphs) {
+      if (typeof g === 'number') {
+        const dx = -g * st.size / 1000;
+        if (cur && dx > st.size * 2.5) { pieces.push(cur); cur = null; }
+        else if (cur && dx > st.size * 0.18 && !cur.str.endsWith(' ')) cur.str += ' ';
+        x += dx;
+        continue;
+      }
+      if (!g) continue;
+      const w = (g.width || 0) * was + (g.isSpace ? st.ws : 0) + st.cs;
+      const u = g.unicode || '';
+      if (!cur && !u.trim()) { x += w; continue; }
+      if (!cur) cur = { str: '', x0: x };
+      cur.str += u;
+      x += w;
+      if (u.trim()) cur.x1 = x - st.cs;
+    }
+    if (cur && cur.str.trim()) pieces.push(cur);
+    const mode = st.tr & 3;
+    if (mode !== 3) {
+      const T = pm(st.ctm, st.tm);
+      const size = st.size * Math.hypot(T[2], T[3]);
+      const F = fillSpec(), color = F?.kind === 'grad' ? pdfStopAt(F.ir[3], 0.5) : null;
+      for (const p of pieces) {
+        const s = p.str.replace(/\s+$/, '');
+        const [ax, ay] = pap(T, st.x + p.x0 * hs, st.y + st.rise), [bx, by] = pap(T, st.x + (p.x1 ?? p.x0) * hs, st.y + st.rise);
+        emit({
+          kind: 'text', str: s, x: ax, y: ay, x1: bx, y1: by, size, angle: Math.atan2(T[1], T[0]), mirror: (T[0] * T[3] - T[1] * T[2]) > 0,
+          font: f, color: mode === 1 ? strokeColor() : (color ? pdfHex(color) : F?.color || '#000000'), outline: mode === 2 ? strokeColor() : null, hollow: mode === 1,
+          lw: st.lw * pscale(st.ctm) / (mode === 2 ? 2 : 1), track: st.size ? st.cs / st.size * 1000 : 0, alpha: mode === 1 ? st.sa : st.fa,
+        });
+      }
+    }
+    st.x += x * hs;
+  };
+
+  for (let i = 0; i < fn.length; i++) {
+    const a = args[i] || [];
+    try {
+      switch (fn[i]) {
+        case OPS.save: save(); break;
+        case OPS.restore: restore(); break;
+        case OPS.transform: st.ctm = pm(st.ctm, a); break;
+        case OPS.setLineWidth: st.lw = a[0]; break;
+        case OPS.setLineCap: st.cap = a[0]; break;
+        case OPS.setLineJoin: st.join = a[0]; break;
+        case OPS.setDash: st.dash = a[0]?.length ? a[0] : null; break;
+        case OPS.setGState:
+          for (const [k, v] of a[0] || []) {
+            if (k === 'LW') st.lw = v; else if (k === 'LC') st.cap = v; else if (k === 'LJ') st.join = v;
+            else if (k === 'D') st.dash = v?.[0]?.length ? v[0] : null;
+            else if (k === 'CA') st.sa = v; else if (k === 'ca') st.fa = v;
+            else if (k === 'BM') st.bm = v || 'source-over';
+            else if (k === 'SMask') { st.smask = v ? pendingMask : null; pendingMask = null; }
+            else if (k === 'Font') { st.font = objs.get(v[0]) || null; st.size = Math.abs(v[1]); }
+          }
+          break;
+        case OPS.setFillRGBColor: st.fill = a[0]; st.fillPat = null; break;
+        case OPS.setFillTransparent: st.fill = 'transparent'; st.fillPat = null; break;
+        case OPS.setStrokeRGBColor: st.stroke = a[0]; st.strokePat = null; break;
+        case OPS.setStrokeTransparent: st.stroke = 'transparent'; st.strokePat = null; break;
+        case OPS.setFillColorN: st.fillPat = patOf(a); break;
+        case OPS.setStrokeColorN: st.strokePat = patOf(a); break;
+        case OPS.clip: st.pendingClip = 'nonzero'; break;
+        case OPS.eoClip: st.pendingClip = 'evenodd'; break;
+        case OPS.constructPath: {
+          const op = a[0], subs = pdfPathSubs(a[1]?.[0], st.ctm, CLOSES.has(op));
+          const rule = FILL_RULE[op], doStroke = STROKES.has(op);
+          if ((rule || doStroke) && subs.length) {
+            const F = rule ? fillSpec() : null, S = doStroke ? strokeColor() : null;
+            if (F || S) emit({
+              kind: 'path', subs, rule: rule || 'nonzero', fill: F, stroke: S, lw: st.lw * pscale(st.ctm) || 1,
+              cap: ['butt', 'round', 'square'][st.cap] || 'butt', join: ['miter', 'round', 'bevel'][st.join] || 'miter', dash: st.dash && st.lw ? Math.max(0.5, st.dash[0] / st.lw) : 0,
+              alpha: F ? st.fa : st.sa,
+            });
+          }
+          if (st.pendingClip) { pushClip(subs, st.pendingClip); st.pendingClip = null; }
+          break;
+        }
+        case OPS.shadingFill: {
+          const ir = objs.get(a[0]);
+          if (!ir) break;
+          const last = st.clips[st.clips.length - 1];
+          const subs = last ? last.subs : pdfRectSub(0, 0, page0.w, page0.h), clips = last ? st.clips.slice(0, -1) : st.clips;
+          const F = ir[0] === 'RadialAxial' ? { kind: 'grad', ir, M: st.ctm } : { kind: 'solid', color: pdfMeshAverage(ir) };
+          if (ir[0] === 'Mesh') notes.add('mesh gradients (as their average color)');
+          const keep = st.clips; st.clips = clips;
+          emit({ kind: 'path', subs, rule: last ? last.rule : 'nonzero', fill: F, stroke: null, lw: 0, alpha: st.fa, shading: true });
+          st.clips = keep;
+          break;
+        }
+        case OPS.beginText: st.tm = [1, 0, 0, 1, 0, 0]; st.x = st.y = st.lineX = st.lineY = 0; break;
+        case OPS.setCharSpacing: st.cs = a[0]; break;
+        case OPS.setWordSpacing: st.ws = a[0]; break;
+        case OPS.setHScale: st.hs = a[0] / 100; break;
+        case OPS.setLeading: st.lead = -a[0]; break;
+        case OPS.setFont: st.font = objs.get(a[0]) || null; st.size = Math.abs(a[1]); break;
+        case OPS.setTextRenderingMode: st.tr = a[0]; break;
+        case OPS.setTextRise: st.rise = a[0]; break;
+        case OPS.moveText: moveText(a[0], a[1]); break;
+        case OPS.setLeadingMoveText: st.lead = a[1]; moveText(a[0], a[1]); break;
+        case OPS.setTextMatrix: st.tm = a[0]?.length === 6 ? Array.from(a[0]) : Array.from(a); st.x = st.y = st.lineX = st.lineY = 0; break;
+        case OPS.nextLine: moveText(0, st.lead); break;
+        case OPS.showText: showText(a[0]); break;
+        case OPS.paintFormXObjectBegin:
+          save();
+          if (a[0]) st.ctm = pm(st.ctm, a[0]);
+          st.base = st.ctm;
+          if (a[1]) { const [x0, y0, x1, y1] = a[1]; pushClip(pdfPathSubs([0, x0, y0, 1, x1, y0, 1, x1, y1, 1, x0, y1, 4], st.ctm), 'nonzero'); }
+          break;
+        case OPS.paintFormXObjectEnd: restore(); break;
+        case OPS.beginGroup: {
+          const g = a[0] || {};
+          save();
+          groups.push(!!g.smask);
+          if (g.smask) mask = { items: [], parent: mask };
+          else { st.group = ++groupSeq; st.gAlpha *= st.fa; if (st.bm !== 'source-over') st.gBlend = st.bm; st.fa = 1; st.sa = 1; st.bm = 'source-over'; }
+          break;
+        }
+        case OPS.endGroup: {
+          const wasMask = groups.pop();
+          if (wasMask && mask) { pendingMask = mask.items; mask = mask.parent; }
+          restore();
+          break;
+        }
+        case OPS.beginMarkedContent: mc.push({}); break;
+        case OPS.beginMarkedContentProps:
+          if (a[0] === 'OC' && a[1]) {
+            let name = null, vis = true;
+            try { vis = oc ? oc.isVisible(a[1]) : true; } catch (_) { /* visible */ }
+            try { if (a[1].type === 'OCG' && oc) name = String(oc.getGroup(a[1].id)?.name || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80) || null; } catch (_) { /* unnamed */ }
+            mc.push({ visible: vis, oc: name });
+          } else mc.push({});
+          break;
+        case OPS.endMarkedContent: mc.pop(); break;
+        case OPS.paintImageXObject: emitImage(pdfImageCanvas(objs.get(a[0])), st.fa); break;
+        case OPS.paintInlineImageXObject: emitImage(pdfImageCanvas(a[0]), st.fa); break;
+        case OPS.paintImageXObjectRepeat: {
+          const img = pdfImageCanvas(objs.get(a[0]));
+          const pos = a[3] || [];
+          for (let k = 0; k + 1 < pos.length; k += 2) { save(); st.ctm = pm(st.ctm, [a[1], 0, 0, a[2], pos[k], pos[k + 1]]); emitImage(img, st.fa); restore(); }
+          break;
+        }
+        case OPS.paintImageMaskXObject: {
+          const m = a[0] && typeof a[0].data === 'string' ? objs.get(a[0].data) : a[0];
+          const F = fillSpec();
+          emitImage(pdfMaskCanvas(m, F?.kind === 'grad' ? pdfHex(pdfStopAt(F.ir[3], 0.5)) : F?.color), st.fa);
+          break;
+        }
+        case OPS.paintImageMaskXObjectGroup:
+          for (const m of a[0] || []) { save(); if (m.transform) st.ctm = pm(st.ctm, m.transform); const F = fillSpec(); emitImage(pdfMaskCanvas(m, F?.color), st.fa); restore(); }
+          break;
+        case OPS.paintSolidColorImageMask: { const F = fillSpec(); if (F) emit({ kind: 'path', subs: pdfPathSubs([0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 4], st.ctm), rule: 'nonzero', fill: F, stroke: null, lw: 0, alpha: st.fa }); break; }
+        default: break;
+      }
+    } catch (err) { console.warn('PDF instruction skipped', fn[i], err); }
+  }
+  return { items, w: vp.width, h: vp.height };
+}
+function pdfMeshAverage(ir) {
+  const cols = ir?.[3];
+  if (!cols || !cols.length) return '#888888';
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i + 2 < cols.length; i += 3) { r += cols[i]; g += cols[i + 1]; b += cols[i + 2]; n++; }
+  return n ? rgbToHex(Math.round(r / n), Math.round(g / n), Math.round(b / n)) : '#888888';
+}
+
+/* ---------- clipping ---------- */
+const _pdfHit = (() => { let c = null; return () => (c ||= newCanvas(4, 4).getContext('2d')); })();
+/* does this clip leave `box` (design units) untouched? */
+function pdfClipKeeps(clip, box, page) {
+  const cb = pdfBounds(clip.subs);
+  if (!cb) return false;
+  if (pdfIsRect(clip.subs)) {
+    if (cb.x <= page.x + 1 && cb.y <= page.y + 1 && cb.x + cb.w >= page.x + page.w - 1 && cb.y + cb.h >= page.y + page.h - 1) return true;   // the artboard does this already
+    return box.x >= cb.x - 0.5 && box.y >= cb.y - 0.5 && box.x + box.w <= cb.x + cb.w + 0.5 && box.y + box.h <= cb.y + cb.h + 0.5;
+  }
+  if (!(box.x >= cb.x - 0.5 && box.y >= cb.y - 0.5 && box.x + box.w <= cb.x + cb.w + 0.5 && box.y + box.h <= cb.y + cb.h + 0.5)) return false;
+  const x = _pdfHit(), P = new Path2D(subToD(clip.subs));
+  const pts = [];
+  for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) if (i === 0 || j === 0 || i === 4 || j === 4) pts.push([box.x + box.w * i / 4, box.y + box.h * j / 4]);
+  return pts.every(([X, Y]) => x.isPointInPath(P, X, Y, clip.rule === 'evenodd' ? 'evenodd' : 'nonzero'));
+}
+/* subpaths cut down to what the clips let through (paper.js), or null if that can't be worked out */
+function pdfIntersect(subs, rule, clips) {
+  if (!clips.length) return { subs, rule };
+  if (!paperReady()) return null;
+  try {
+    let A = paper.PathItem.create(subToD(subs)); A.fillRule = rule; A = A.unite(new paper.Path());
+    for (const c of clips) { let B = paper.PathItem.create(subToD(c.subs)); B.fillRule = c.rule; B = B.unite(new paper.Path()); A = A.intersect(B); }
+    const d = A.pathData;
+    paper.project.clear();
+    return { subs: d && d.trim() ? parsePathD(d) : [], rule: 'evenodd' };
+  } catch (err) { console.warn(err); paper.project?.clear(); return null; }
+}
+
+/* ---------- items → Oholio layers ---------- */
+async function pdfBuildLayers(res, ab, notes, { own = false } = {}) {
+  const page = { x: 0, y: 0, w: res.w, h: res.h };
+  let items = res.items;
+  const out = [];
+  const T = (x, y) => [ab.x + x, ab.y + y];
+  // a filled rectangle covering the whole page first thing is the page color, not a layer
+  let background = null;
+  const first = items.find((it) => it.kind !== 'text' || it.str);
+  if (first && first.kind === 'path' && first.fill?.kind === 'solid' && !first.stroke && first.alpha >= 0.999 && !first.smask && pdfIsRect(first.subs)) {
+    const b = pdfBounds(first.subs);
+    if (b && b.x <= 1 && b.y <= 1 && b.x + b.w >= page.w - 1 && b.y + b.h >= page.h - 1) { background = first.fill.color; items = items.filter((it) => it !== first); }
+  }
+  // which drawing blocks are objects: the first level where the page splits into more than one
+  let level = 1;
+  for (; level < 8; level++) {
+    const ids = new Set(items.map((it) => it.key[level - 1]));
+    if (ids.size > 1 || ids.has(undefined)) break;
+  }
+  let run = 0, lastHad = true;
+  for (const it of items) {
+    const id = it.key[level - 1];
+    if (id === undefined) { if (lastHad) run++; lastHad = false; it.obj = `${it.oc || ''}|r${run}`; }
+    else { lastHad = true; it.obj = `${it.oc || ''}|b${id}`; }
+  }
+  // many objects: one layer per PDF layer instead, so the design stays workable
+  if (new Set(items.map((it) => it.obj)).size > 400) for (const it of items) it.obj = `${it.oc || ''}|all`;
+
+  let acc = null;     // the vector layer being filled
+  const flush = () => {
+    if (!acc || !acc.paths.length) { acc = null; return; }
+    const all = acc.paths.flatMap((p) => p.sub);
+    let b = pdfBounds(all);
+    if (!b) { acc = null; return; }
+    if (b.w < 0.01) b = { ...b, x: b.x - 0.5, w: 1 };
+    if (b.h < 0.01) b = { ...b, y: b.y - 0.5, h: 1 };
+    for (const p of acc.paths) mapNodes(p.sub, (x, y) => [x - b.x, y - b.y]);
+    const [cx, cy] = T(b.x + b.w / 2, b.y + b.h / 2);
+    const L = makeVectorLayer({ paths: acc.paths, vw: b.w, vh: b.h, cx, cy, name: acc.name || (acc.paths.length > 1 ? 'Shapes' : 'Shape') });
+    L.ab = ab.id; L.opacity = acc.alpha; L.blend = acc.blend || 'source-over'; L._oc = acc.oc;
+    out.push(L);
+    acc = null;
+  };
+  const solid = (c) => ({ type: 'solid', color: c, color2: c, angle: 90 });
+  const smaskGrad = (it) => {
+    // a soft mask that is just a gray version of the same gradient (how see-through gradients are saved) → alpha
+    const m = it.smask;
+    if (!m || m.length !== 1 || m[0].kind !== 'path' || m[0].fill?.kind !== 'grad') return null;
+    const a = m[0].fill.ir, b = it.fill?.ir;
+    if (!b || a[1] !== b[1] || JSON.stringify(a[4]) !== JSON.stringify(b[4]) || JSON.stringify(a[5]) !== JSON.stringify(b[5])) return null;
+    return a;
+  };
+  const imageLayer = (canvas, M, name, alpha, blend, clips, oc) => {
+    canvas.__hasAlpha = hasTransparency(canvas);
+    const TL = pap(M, 0, 1), TR = pap(M, 1, 1), BL = pap(M, 0, 0);
+    const X = [TR[0] - TL[0], TR[1] - TL[1]], Y = [BL[0] - TL[0], BL[1] - TL[1]];
+    const w = Math.hypot(...X), h = Math.hypot(...Y);
+    if (w < 0.05 || h < 0.05) return null;
+    const L = makeImageLayer(canvas, name, false);
+    L.ab = ab.id; L.w = w; L.h = h;
+    L.rot = Math.atan2(X[1], X[0]) / DEG;
+    if (Math.abs(L.rot) < 0.01) L.rot = 0;
+    if (X[0] * Y[1] - X[1] * Y[0] < 0) L.flipY = true;
+    const [cx, cy] = T(TL[0] + (X[0] + Y[0]) / 2, TL[1] + (X[1] + Y[1]) / 2);
+    L.cx = cx; L.cy = cy;
+    L.opacity = alpha; L.blend = blend || 'source-over'; L._oc = oc;
+    const box = layerAABB({ ...L, cx: L.cx - ab.x, cy: L.cy - ab.y });
+    const cut = clips.filter((c) => !pdfClipKeeps(c, box, page));
+    if (cut.length) {
+      // a clipping mask → the photo's frame (cropped to it when the photo isn't turned, like Clip does)
+      let shape = cut.length === 1 ? { subs: cut[0].subs, rule: cut[0].rule } : pdfIntersect(cut[0].subs, cut[0].rule, cut.slice(1));
+      if (shape && shape.subs.length) {
+        const subs = JSON.parse(JSON.stringify(shape.subs));
+        mapNodes(subs, (x, y) => T(x, y));
+        const B = pdfBounds(subs);
+        if (B && !L.rot && !L.flipX && !L.flipY && B.w > 0.5 && B.h > 0.5) {
+          const x0 = L.cx - L.w / 2, y0 = L.cy - L.h / 2;
+          const bx0 = Math.max(B.x, x0), by0 = Math.max(B.y, y0), bx1 = Math.min(B.x + B.w, x0 + L.w), by1 = Math.min(B.y + B.h, y0 + L.h);
+          if (bx1 - bx0 > 0.5 && by1 - by0 > 0.5) {
+            const sx = canvas.width / L.w, sy = canvas.height / L.h;
+            L.crop = { x: (bx0 - x0) * sx, y: (by0 - y0) * sy, w: (bx1 - bx0) * sx, h: (by1 - by0) * sy };
+            L.w = bx1 - bx0; L.h = by1 - by0; L.cx = bx0 + L.w / 2; L.cy = by0 + L.h / 2;
+          }
+        }
+        const rectish = cut.length === 1 && pdfIsRect(cut[0].subs);
+        if (!rectish) {
+          mapNodes(subs, (x, y) => { const p = docToLocal(L, x, y); return [p.x / L.w + 0.5, p.y / L.h + 0.5]; });
+          L.frame = 'path'; L.framePath = { d: subToD(subs), rule: shape.rule || 'nonzero' };
+        }
+      }
+    }
+    return L;
+  };
+
+  // text: runs → lines → paragraphs
+  const textRuns = [];
+  const flushText = async () => {
+    if (!textRuns.length) return;
+    const runs = textRuns.splice(0);
+    for (const L of await pdfTextLayers(runs, ab, page, notes)) out.push(L);
+  };
+
+  const sameSubs = (a, b) => a.length === b.length && a.every((s, i) => s.nodes.length === b[i].nodes.length && s.nodes.every((n, k) => Math.abs(n.x - b[i].nodes[k].x) < 0.01 && Math.abs(n.y - b[i].nodes[k].y) < 0.01));
+  let framed = null;   // the last photo given a frame, and the clip shape that made it
+  for (const it of items) {
+    if (it.kind === 'text') { flush(); framed = null; if (it.str) textRuns.push(it); continue; }
+    await flushText();
+    if (it.kind === 'image') {
+      flush();
+      const L = imageLayer(it.canvas, it.M, 'Image', it.alpha, it.blend, it.clips, it.oc);
+      if (L) out.push(L);
+      framed = L && L.frame && it.clips.length ? { L, clip: it.clips[it.clips.length - 1] } : null;
+      continue;
+    }
+    if (framed && !it.fill && it.stroke && sameSubs(it.subs, framed.clip.subs) && it.clips.some((c) => sameSubs(c.subs, framed.clip.subs))) {
+      // a stroke cut by its own shape is the inner half of the stroke: the photo's frame border
+      framed.L.frameBorder = { width: Math.round(it.lw / 2 * 100) / 100, color: it.stroke };
+      framed = null;
+      continue;
+    }
+    framed = null;
+    if (it.smask && !smaskGrad(it)) notes.add('opacity masks');
+    // a path: cut by its clipping masks where they matter
+    const box = pdfBounds(it.subs);
+    if (!box) continue;
+    let subs = it.subs, rule = it.rule;
+    const cut = it.clips.filter((c) => !pdfClipKeeps(c, box, page));
+    if (cut.length && it.fill) {
+      const r = pdfIntersect(subs, rule, cut);
+      if (r) { subs = r.subs; rule = r.rule; } else notes.add('some clipping masks');
+      if (!subs.length) continue;
+    } else if (cut.length) notes.add('clipping on outlines');
+    const fb = pdfBounds(subs) || box;
+    let fill = null;
+    if (it.fill?.kind === 'solid') fill = solid(it.fill.color);
+    else if (it.fill?.kind === 'grad') {
+      const inv = pinv(it.fill.M);
+      const G = { ir: it.fill.ir, M: it.fill.M, inv, mask: smaskGrad(it) };
+      const fit = inv && pdfFitGradient(G, fb);
+      if (fit) fill = fit;
+      else if (inv) {
+        // more than two colors: the gradient as a picture inside the shape
+        flush();
+        const k = clamp(1200 / Math.max(fb.w, fb.h, 1), 1, 4);
+        const c = pdfGradCanvas(G, fb, k);
+        const M = [fb.w, 0, 0, -fb.h, fb.x, fb.y + fb.h];
+        const L = imageLayer(c, M, 'Gradient', it.alpha, it.blend, [], it.oc);
+        if (L) {
+          const local = JSON.parse(JSON.stringify(subs));
+          mapNodes(local, (x, y) => [(x - fb.x) / fb.w, (y - fb.y) / fb.h]);
+          L.frame = 'path'; L.framePath = { d: subToD(local), rule };
+          out.push(L);
+          notes.add('gradients with more than two colors (as pictures inside their shapes)');
+        }
+        if (it.stroke) { acc = { obj: it.obj + '|s', alpha: it.alpha, blend: it.blend, oc: it.oc, paths: [] }; acc.paths.push(makePath(JSON.parse(JSON.stringify(subs)), { stroke: it.stroke, strokeWidth: it.lw, cap: it.cap, join: it.join, dash: it.dash, rule })); flush(); }
+        continue;
+      } else fill = solid(pdfGradAverage(G, fb));
+    }
+    const p = makePath(subs, { fill, stroke: it.stroke || null, strokeWidth: it.stroke ? it.lw : 0, cap: it.cap || 'butt', join: it.join || 'miter', dash: it.dash || 0, rule, noFill: !fill });
+    if (!fill) p.fill = solid(it.stroke || '#000000');
+    // a gradient fills the layer's box, so a gradient path gets a layer of its own
+    const own = fill && fill.type !== 'solid';
+    if (own || !acc || acc.obj !== it.obj || Math.abs(acc.alpha - it.alpha) > 0.001 || acc.blend !== it.blend) flush();
+    if (!acc) acc = { obj: it.obj, alpha: it.alpha, blend: it.blend, oc: it.oc, paths: [] };
+    acc.paths.push(p);
+    if (own) flush();
+  }
+  flush();
+  await flushText();
+
+  // the PDF's layers (Illustrator layers): a name for a lone layer, a group for several
+  const groups = {};
+  for (let i = 0; i < out.length;) {
+    const oc = out[i]._oc;
+    let j = i; while (j < out.length && out[j]._oc === oc) j++;
+    if (oc) {
+      if (j - i === 1) out[i].name = oc;
+      else { const gid = uid('g'); groups[gid] = { name: oc, collapsed: true }; for (let k = i; k < j; k++) out[k].group = gid; }
+    }
+    i = j;
+  }
+  for (const L of out) delete L._oc;
+  void own;
+  return { layers: out, groups, background };
+}
+
+/* text runs → Oholio text layers (lines joined, lines stacked into paragraphs) */
+async function pdfTextLayers(runs, ab, page, notes) {
+  // the same family, weight and style counts as one font (fonts are often split into several files in a PDF)
+  const picks = new Map();
+  const pickOf = (f) => { if (!picks.has(f)) picks.set(f, pdfFontChoice(f)); return picks.get(f); };
+  const fkey = (f) => { const p = pickOf(f); return `${p.font}|${p.weight}|${p.italic}|${p.from}`; };
+  for (const r of runs) r.fk = fkey(r.font);
+  const same = (a, b) => a.fk === b.fk && Math.abs(a.size - b.size) <= Math.max(a.size, b.size) * 0.02 && a.color === b.color && a.outline === b.outline && a.hollow === b.hollow && Math.abs(a.alpha - b.alpha) < 0.01 && a.oc === b.oc && Math.abs(a.track - b.track) < 1 && Math.abs(a.angle - b.angle) < 0.01 && a.blend === b.blend;
+  const lines = [];
+  for (const r of runs) {
+    const L = lines[lines.length - 1];
+    if (L && same(L, r)) {
+      const ux = Math.cos(L.angle), uy = Math.sin(L.angle), dx = r.x - L.x1, dy = r.y - L.y1;
+      const along = dx * ux + dy * uy, across = -dx * uy + dy * ux;
+      if (Math.abs(across) < L.size * 0.12 && along > -L.size * 0.35 && along < L.size * 1.6) {
+        if (along > L.size * 0.15 && !L.str.endsWith(' ') && !r.str.startsWith(' ')) L.str += ' ';
+        L.str += r.str; L.x1 = r.x1; L.y1 = r.y1;
+        continue;
+      }
+    }
+    lines.push({ ...r });
+  }
+  const blocks = [];
+  for (const l of lines) {
+    const B = blocks[blocks.length - 1];
+    if (B && same(B.lines[0], l)) {
+      const prev = B.lines[B.lines.length - 1], ux = Math.cos(l.angle), uy = Math.sin(l.angle);
+      const dx = l.x - prev.x, dy = l.y - prev.y, step = -dx * uy + dy * ux;
+      const sAlong = dx * ux + dy * uy, eAlong = (l.x1 - prev.x1) * ux + (l.y1 - prev.y1) * uy;
+      const tol = l.size * 0.35;
+      const align = Math.abs(sAlong) < tol ? 'left' : Math.abs((sAlong + eAlong) / 2) < tol ? 'center' : Math.abs(eAlong) < tol ? 'right' : null;
+      const fits = step > l.size * 0.85 && step < l.size * 2.6 && (B.step == null || Math.abs(step - B.step) < l.size * 0.08) && align && (!B.align || B.align === align || (B.align === 'left' && align === 'left'));
+      if (fits) { B.lines.push(l); B.step ??= step; B.align ??= align; continue; }
+    }
+    blocks.push({ lines: [l], step: null, align: null });
+  }
+  // outlined text is saved as an outline pass then a fill pass on the same spot: one layer with an outline again
+  for (let i = 0; i + 1 < blocks.length; i++) {
+    const A = blocks[i], B = blocks[i + 1], a = A.lines[0], b = B.lines[0];
+    if (a.hollow && !b.hollow && !b.outline && A.lines.length === B.lines.length && a.fk === b.fk && Math.abs(a.size - b.size) < 0.01 && A.lines.every((l, k) => l.str === B.lines[k].str && Math.hypot(l.x - B.lines[k].x, l.y - B.lines[k].y) < 0.5)) {
+      for (const l of B.lines) { l.outline = a.color; l.lw = a.lw / 2; }
+      blocks.splice(i, 1);
+    }
+  }
+  // fonts first, so the measured layout matches what's shown
+  for (const B of blocks) pickOf(B.lines[0].font);
+  await Promise.all([...picks.values()].map((p) => Promise.race([ensureFontLoaded(p.font, p.weight, p.italic), new Promise((r) => setTimeout(r, 4000))]).catch(() => null)));
+  notes.swaps ||= new Map();
+  for (const p of picks.values()) if (!p.exact) notes.swaps.set(p.from, p.font);
+  const out = [];
+  const lineLen = (l) => Math.hypot(l.x1 - l.x, l.y1 - l.y);
+  for (const B of blocks) {
+    const n = B.lines.length, l0 = B.lines[0];
+    if (n >= 3 && (B.align || 'left') === 'left') {
+      const w0 = lineLen(l0), tol = l0.size * 0.25;
+      if (B.lines.slice(0, -1).every((l) => Math.abs(lineLen(l) - w0) < tol && /\S\s+\S/.test(l.str)) && lineLen(B.lines[n - 1]) < w0 + tol) { B.align = 'justify'; B.boxW = w0; }
+    }
+  }
+  for (const B of blocks) {
+    const l0 = B.lines[0], pick = picks.get(l0.font);
+    const align = B.align || 'left';
+    const props = {
+      text: B.lines.map((l) => l.str).join(align === 'justify' ? ' ' : '\n'), font: pick.font, weight: pick.weight, italic: pick.italic, size: Math.max(1, Math.round(l0.size * 100) / 100),
+      ...(B.boxW ? { boxW: Math.ceil(B.boxW + 1) } : {}),
+      color: l0.color || '#000000', align, lineHeight: B.step ? Math.round(B.step / l0.size * 1000) / 1000 : 1.2, tracking: Math.round(l0.track),
+    };
+    if (l0.hollow) props.effect = { ...effectDefaults('hollow'), thickness: Math.max(1, Math.round(l0.lw / l0.size * 100 * 10) / 10) };
+    else if (l0.outline) props.effect = { ...effectDefaults('outline'), color: l0.outline, thickness: Math.max(0.5, Math.round(l0.lw / l0.size * 100 * 10) / 10) };
+    const L = makeTextLayer(props);
+    L.ab = ab.id; L.opacity = l0.alpha; L.blend = l0.blend || 'source-over'; L._oc = l0.oc;
+    L.rot = Math.abs(l0.angle) < 1e-4 ? 0 : l0.angle / DEG;
+    if (l0.mirror) L.flipY = true;
+    // put the first line's baseline where the original's was
+    const lay = textLayout(L), ln = lay.lines[0];
+    const by = lineBaseline(L, lay, ln);
+    let bx, tx, ty;
+    if (align === 'center') { bx = 0; tx = (l0.x + l0.x1) / 2; ty = (l0.y + l0.y1) / 2; }
+    else if (align === 'right') { bx = L.w / 2; tx = l0.x1; ty = l0.y1; }
+    else { bx = -L.w / 2 + (align === 'justify' ? 0 : (ln?.segs?.[0]?.x || 0)); tx = l0.x; ty = l0.y; }
+    const c = Math.cos(L.rot * DEG), s = Math.sin(L.rot * DEG), fy = L.flipY ? -1 : 1;
+    const ox = bx * c - by * fy * s, oy = bx * s + by * fy * c;
+    L.cx = ab.x + tx - ox; L.cy = ab.y + ty - oy;
+    out.push(L);
+  }
+  void page;
+  return out;
+}
+
+/* ---------- open / place ---------- */
+function pdfLooksLikePDF(bytes) {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 1024)));
+  return head.includes('%PDF-');
+}
+/* Reads every page into artboards and layers. Returns { pages: [{ w, h, layers, groups, background }], notes, own } */
+async function pdfReadDesign(bytes) {
+  const pdfjs = await loadPdfJs();
+  const notes = new Set();
+  const task = pdfjs.getDocument({ data: bytes, fontExtraProperties: true, isEvalSupported: false, disableFontFace: true, enableXfa: false, verbosity: 0, useSystemFonts: false, stopAtErrors: false });
+  const doc = await task.promise;
+  try {
+    let own = false;
+    try { const meta = await doc.getMetadata(); own = /Oholio Design/.test(meta?.info?.Producer || ''); } catch (_) { /* no metadata */ }
+    let oc = null;
+    try { oc = await doc.getOptionalContentConfig(); } catch (_) { oc = null; }
+    try { await loadLocalFonts(); } catch (_) { /* bundled fonts only */ }
+    const n = Math.min(doc.numPages, PDFI.maxPages);
+    if (doc.numPages > n) notes.add(`only the first ${n} of ${doc.numPages} pages`);
+    const pages = [];
+    let x = 0;
+    for (let i = 1; i <= n; i++) {
+      if (n > 1) busy(true, `Opening page ${i} of ${n}…`);
+      const page = await doc.getPage(i);
+      const res = await pdfPageItems(pdfjs, page, oc, notes);
+      const w = Math.max(1, Math.round(res.w)), h = Math.max(1, Math.round(res.h));
+      const ab = makeArtboard({ name: n > 1 ? `Page ${i}` : 'Artboard 1', x, y: 0, w, h, background: '#ffffff' });
+      if (!own) ab.dpi = 72;                   // PDF sizes are in points: keep the printed size the same
+      const built = await pdfBuildLayers(res, ab, notes, { own });
+      if (built.background) ab.background = built.background;
+      pages.push({ ab, ...built });
+      x += w + Math.max(80, Math.round(Math.min(w, h) * 0.12));
+      page.cleanup();
+    }
+    return { pages, notes, own };
+  } finally { try { await doc.destroy(); } catch (_) { /* closed */ } }
+}
+function pdfNoteToast(name, notes) {
+  const list = [...notes];
+  const sw = notes.swaps ? [...notes.swaps] : [];
+  if (sw.length) list.push(`fonts this computer doesn’t have (${sw.slice(0, 4).map(([a, b]) => `${a} → ${b}`).join(', ')}${sw.length > 4 ? '…' : ''})`);
+  if (!list.length) return;
+  const say = list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0];
+  toast(`Opened “${name}”. Close, but not exact: ${say}.`, 'info', 9000);
+}
+/* File › Open (or a file opened while nothing else is): a new design with an artboard per page */
+async function openVectorFile(bytes, name, path = null) {
+  const base = (name || 'Design').replace(/\.[a-z0-9]+$/i, '');
+  if (!pdfLooksLikePDF(bytes)) {
+    toast(/\.ai$/i.test(name) ? `“${name}” was saved without its PDF copy, so it can’t be read here. In Illustrator, choose File › Save As, pick Illustrator, and tick “Create PDF Compatible File”, then open it again.` : `“${name}” isn’t a PDF Oholio Design can read.`, 'error', 11000);
+    return false;
+  }
+  busy(true, 'Opening ' + (name || 'file') + '…'); await nextFrame();
+  let r;
+  try { r = await pdfReadDesign(bytes); }
+  catch (err) {
+    console.error(err);
+    busy(false);
+    const pw = err?.name === 'PasswordException';
+    toast(pw ? `“${name}” is password-protected. Open it in the app that made it, remove the password, and try again.` : `Couldn’t open “${name}”: ${err?.message || err}`, 'error', 9000);
+    return false;
+  }
+  busy(false);
+  if (!r.pages.length) { toast(`“${name}” has no pages to open.`, 'error'); return false; }
+  if ((await Library.flush({ leaving: true })) === false) return false;
+  const layers = r.pages.flatMap((p) => p.layers), groups = Object.assign({}, ...r.pages.map((p) => p.groups));
+  newDocument({ name: base, artboards: r.pages.map((p) => p.ab), layers, groups, active: r.pages[0].ab.id });
+  setSelection([], { expand: false });
+  resetHistory('Open ' + (/\.ai$/i.test(name) ? 'Illustrator file' : 'PDF'));
+  UI.hideHome(); UI.refreshAll(); fitView(r.pages.length > 1 ? 'all' : 'active');
+  Library.changed();
+  void path;
+  pdfNoteToast(name, r.notes);
+  return true;
+}
+/* dropped or pasted into an open design: the first page's artwork goes onto the current artboard as a group */
+async function placeVectorFile(bytes, name, at = null) {
+  if (!pdfLooksLikePDF(bytes)) return openVectorFile(bytes, name);
+  busy(true, 'Placing ' + (name || 'file') + '…'); await nextFrame();
+  let r;
+  try { r = await pdfReadDesign(bytes); }
+  catch (err) { console.error(err); busy(false); toast(`Couldn’t read “${name}”: ${err?.message || err}`, 'error', 9000); return false; }
+  busy(false);
+  const P = r.pages[0];
+  if (!P) return false;
+  const target = AB();
+  const layers = P.layers;
+  if (P.background && P.background !== '#ffffff') {
+    // keep the page color as a rectangle behind the artwork
+    const bg = makeVectorLayer({ paths: [makePath(pdfRectSub(0, 0, P.ab.w, P.ab.h), { fill: { type: 'solid', color: P.background, color2: P.background, angle: 90 } })], vw: P.ab.w, vh: P.ab.h, cx: P.ab.x + P.ab.w / 2, cy: P.ab.y + P.ab.h / 2, name: 'Background' });
+    layers.unshift(bg);
+  }
+  if (!layers.length) { toast(`“${name}” has nothing to place.`); return false; }
+  // fit inside the artboard and center it where it was dropped
+  const s = Math.min(1, (target.w * 0.9) / P.ab.w, (target.h * 0.9) / P.ab.h);
+  const c = at || abCenter(target), pc = { x: P.ab.x + P.ab.w / 2, y: P.ab.y + P.ab.h / 2 };
+  for (const L of layers) {
+    L.ab = target.id;
+    L.cx = c.x + (L.cx - pc.x) * s; L.cy = c.y + (L.cy - pc.y) * s;
+    if (L.type === 'text') { L.size *= s; remeasureText(L); } else { L.w *= s; L.h *= s; }
+  }
+  const gid = layers.length > 1 ? uid('g') : null;
+  const base = (name || 'Artwork').replace(/\.[a-z0-9]+$/i, '');
+  if (gid) { App.groups[gid] = { name: base, collapsed: true }; for (const L of layers) L.group = gid; }
+  else layers[0].name = base;
+  const at0 = App.layers.length;
+  App.layers.splice(at0, 0, ...layers);
+  setSelection(layers.map((l) => l.id), { expand: false });
+  commit('Place ' + (/\.ai$/i.test(name) ? 'Illustrator file' : 'PDF'));
+  UI.selectionChanged(); UI.refreshLayers?.(); requestRender();
+  if (r.pages.length > 1) r.notes.add(`page 1 of ${r.pages.length} (open the file to get every page)`);
+  pdfNoteToast(name, r.notes);
+  return true;
+}

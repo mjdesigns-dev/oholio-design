@@ -67,6 +67,16 @@ function styleToWeight(style) {
   return 400;
 }
 
+/* The weight a browser shows when the exact one isn't there (CSS font matching): asking for 700 with only 600 and
+   800 gives 800, asking for 300 gives the next lighter one. Outlines, exports and imports use it so they match. */
+function cssWeightPick(avail, want) {
+  const ws = [...new Set(avail)].sort((a, b) => a - b);
+  if (!ws.length || ws.includes(want)) return want;
+  const up = ws.filter((x) => x > want), down = ws.filter((x) => x < want).reverse();
+  if (want >= 400 && want <= 500) return up.filter((x) => x <= 500)[0] ?? down[0] ?? up[0];
+  return want < 400 ? (down[0] ?? up[0]) : (up[0] ?? down[0]);
+}
+
 /* Every font installed on this computer (desktop app grants the permission up front). */
 async function loadLocalFonts() {
   if (!window.queryLocalFonts) { Fonts.localState = 'unsupported'; return false; }

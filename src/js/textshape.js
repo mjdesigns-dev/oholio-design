@@ -57,7 +57,9 @@ async function fontFilesFor(font, weight, italic) {
     if (faces.length) {
       const isIt = (f) => /italic|oblique/i.test(f.style);
       const pool = faces.filter((f) => isIt(f) === !!italic).length ? faces.filter((f) => isIt(f) === !!italic) : faces;
-      const best = pool.reduce((a, b) => (Math.abs(styleToWeight(b.style) - weight) < Math.abs(styleToWeight(a.style) - weight) ? b : a));
+      // the same face the browser picks for this weight (CSS font matching), so outlines match the page
+      const pickW = cssWeightPick(pool.map((f) => styleToWeight(f.style)), weight);
+      const best = pool.find((f) => styleToWeight(f.style) === pickW) || pool[0];
       const data = new Uint8Array(await (await best.blob()).arrayBuffer());
       return [{ name: best.fullName, data, italic: isIt(best), postscript: best.postscriptName }];
     }

@@ -36,6 +36,7 @@ function runCommand(cmd) {
     case 'export': return UI.openExport();
     case 'exportPdf': return UI.openExport(false, 'pdf');
     case 'exportSvg': return UI.openExport(false, 'svg');
+    case 'exportAi': return UI.openExport(false, 'ai');
     case 'toggleRulers': return toggleViewAid('rulers');
     case 'toggleGrid': return toggleViewAid('grid');
     case 'toggleGuides': return toggleViewAid('guides');

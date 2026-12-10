@@ -83,6 +83,7 @@ function buildMenu() {
         { label: 'Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
         { label: 'Export as PDF…', accelerator: 'Alt+CmdOrCtrl+P', click: send('exportPdf') },
         { label: 'Export SVG…', click: send('exportSvg') },
+        { label: 'Export for Illustrator…', click: send('exportAi') },
         { type: 'separator' },
         { label: 'Show Rulers', id: 'rulers', type: 'checkbox', accelerator: 'Shift+CmdOrCtrl+R', click: send('toggleRulers') },
         { label: 'Show Grid', id: 'grid', type: 'checkbox', accelerator: "CmdOrCtrl+'", click: send('toggleGrid') },
@@ -1309,6 +1310,15 @@ function cssFaces(css) {
     return url ? { url, w, italic } : null;
   }).filter(Boolean);
 }
+/* the weight a browser shows when the exact one isn't there (CSS font matching), so outlines match the page:
+   asking for 700 with only 600 and 800 gives 800, asking for 300 gives the next lighter one */
+function cssWeight(avail, want) {
+  const ws = [...new Set(avail)].sort((a, b) => a - b);
+  if (!ws.length || ws.includes(want)) return want;
+  const up = ws.filter((x) => x > want), down = ws.filter((x) => x < want).reverse();
+  if (want >= 400 && want <= 500) { const mid = up.filter((x) => x <= 500); return mid[0] ?? down[0] ?? up[0]; }
+  return want < 400 ? (down[0] ?? up[0]) : (up[0] ?? down[0]);
+}
 ipcMain.handle('font-files', async (_e, { family = '', weight = 400, italic = false } = {}) => {
   let dir, faces;
   if (String(family) === 'Satoshi') {
@@ -1327,7 +1337,7 @@ ipcMain.handle('font-files', async (_e, { family = '', weight = 400, italic = fa
   if (!faces.length) return [];
   const same = faces.filter((f) => f.italic === !!italic);
   const pool = same.length ? same : faces.filter((f) => !f.italic).length ? faces.filter((f) => !f.italic) : faces;
-  const w = [...new Set(pool.map((f) => f.w))].reduce((a, b) => (Math.abs(b - weight) < Math.abs(a - weight) ? b : a));
+  const w = cssWeight(pool.map((f) => f.w), weight);
   const pick = pool.filter((f) => f.w === w).sort((a, b) => (a.subset === 'latin' ? -1 : 0) - (b.subset === 'latin' ? -1 : 0));
   return Promise.all(pick.map(async (f) => ({ name: f.n, italic: f.italic, weight: f.w, data: new Uint8Array(await fs.readFile(path.join(dir, path.basename(f.n)))) })));
 });
