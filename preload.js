@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('oholiNative', {
   saveFile: (opts) => ipcRenderer.invoke('save-file', opts),
   openFile: (opts) => ipcRenderer.invoke('open-file', opts),
   readPath: (p) => ipcRenderer.invoke('read-path', p),
+  readFileRange: (opts) => ipcRenderer.invoke('read-file-range', opts),
   chooseFolder: () => ipcRenderer.invoke('choose-folder'),
   writeFile: (dir, name, data) => ipcRenderer.invoke('write-file', { dir, name, data }),
   removeBackground: (pngBytes) => ipcRenderer.invoke('remove-bg', pngBytes),

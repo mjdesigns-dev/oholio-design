@@ -88,7 +88,7 @@ async function boot() {
     window.oholiNative.onOpenPath?.(async (f) => {
       if (!f) return;
       if (!Profiles.current) { Profiles.pendingFiles.push(f); toast('Sign in to open that file.', 'info'); return; }
-      await IO.handleBlob(new Blob([f.data]), f.name, f.path);
+      await IO.handleBlob(IO.fromNative(f), f.name, f.path);
     });
     window.oholiNative.ready?.();
     Updates.init();

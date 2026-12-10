@@ -1,4 +1,5 @@
-- Text in fonts installed on your Mac (your own fonts, Adobe Fonts, system fonts) now exports to Illustrator as editable text instead of pictures
-- Create outlines, warped text and text on a path now work with installed fonts too
+- Huge Illustrator files and PDFs (1–2 GB) now open without crashing: they're read a page at a time, straight from the disk
+- Big photos inside them are kept at the size your design needs, so the design stays quick
+- Opening Illustrator files and PDFs no longer leaves memory in use afterwards
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

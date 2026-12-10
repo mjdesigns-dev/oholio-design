@@ -20,6 +20,13 @@ async function loadPdfJs() {
   PDFI.mod = m;
   return m;
 }
+/* Where the file's bytes come from. Big files are never read whole: pdf.js asks for the parts it needs (the page
+   list, then each page's drawing and pictures), straight from the file on disk. */
+function pdfSourceFromBytes(bytes) { return { size: bytes.length, bytes, read: async (b, e) => bytes.subarray(b, e) }; }
+function pdfSourceFromBlob(blob) { return { size: blob.size, read: async (b, e) => new Uint8Array(await blob.slice(b, e).arrayBuffer()) }; }
+function pdfSourceFromPath(path, size) { return { size, read: async (b, e) => new Uint8Array(await window.oholiNative.readFileRange({ path, start: b, end: e })) }; }
+const pdfSource = (x) => (x instanceof Uint8Array ? pdfSourceFromBytes(x) : x instanceof Blob ? pdfSourceFromBlob(x) : x);
+
 /* 2D affine matrices [a b c d e f]; pm(m, n) applies n first, then m */
 const pm = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
 const pap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
@@ -90,10 +97,34 @@ function pdfIsRect(subs) {
 }
 
 /* pictures */
-function pdfImageCanvas(img) {
+/* A picture as a canvas, no bigger than `maxSide` pixels across (big print files hold photos far larger than the
+   design shows them; keeping every one at full size is what runs a window out of memory). */
+function pdfImageCanvas(img, maxSide = Infinity) {
   if (!img || !img.width || !img.height) return null;
+  const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  if (img.bitmap) {
+    const c = newCanvas(w, h), x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(img.bitmap, 0, 0, w, h);
+    pdfFlush(x);
+    try { img.bitmap.close(); } catch (_) { /* already freed */ }
+    return c;
+  }
+  const full = pdfImageCanvasRaw(img);
+  if (!full || k >= 1) return full;
+  const c = newCanvas(w, h), x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(full, 0, 0, w, h);
+  pdfFlush(x);
+  full.width = full.height = 1;
+  return c;
+}
+/* Canvas drawing is recorded and done later, and the recording keeps the full-size original alive. Reading one
+   pixel back makes it draw now, so the original can be freed (with big print files, that's gigabytes). */
+function pdfFlush(x) { try { x.getImageData(0, 0, 1, 1); } catch (_) { /* nothing to flush */ } }
+function pdfImageCanvasRaw(img) {
   const c = newCanvas(img.width, img.height), x = c.getContext('2d');
-  if (img.bitmap) { x.drawImage(img.bitmap, 0, 0); return c; }
   if (!img.data) return null;
   const id = x.createImageData(img.width, img.height), d = id.data, s = img.data, n = img.width * img.height;
   if (img.kind === 3) d.set(s.subarray(0, n * 4));
@@ -109,8 +140,16 @@ function pdfImageCanvas(img) {
   return c;
 }
 /* a stencil mask (a one-color picture): painted where the mask is 0, in the current fill color */
-function pdfMaskCanvas(img, color) {
+function pdfMaskCanvas(img, color, maxSide = Infinity) {
   if (!img || !img.width || !img.height) return null;
+  const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+  if (img.bitmap && k < 1) {
+    const c = newCanvas(Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k))), x = c.getContext('2d');
+    x.drawImage(img.bitmap, 0, 0, c.width, c.height);
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = color || '#000000'; x.fillRect(0, 0, c.width, c.height);
+    pdfFlush(x);
+    return c;
+  }
   const c = newCanvas(img.width, img.height), x = c.getContext('2d');
   if (img.bitmap) x.drawImage(img.bitmap, 0, 0);
   else if (img.data) {
@@ -349,6 +388,16 @@ async function pdfPageItems(pdfjs, page, oc, notes) {
   const CLOSES = new Set([OPS.closeStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
   const pushClip = (subs, rule) => { if (subs.length) st.clips = st.clips.concat([{ subs, rule }]); };
   const emitImage = (canvas, alpha) => { if (canvas) emit({ kind: 'image', canvas, M: st.ctm, alpha }); };
+  // a picture needs about 4 pixels per point of the size it's shown at (sharp in print at 3–4×), up to 8,192
+  const needSide = () => clamp(Math.ceil(4 * Math.max(Math.hypot(st.ctm[0], st.ctm[1]), Math.hypot(st.ctm[2], st.ctm[3]))), 1536, 8192);
+  const imgCache = new Map();
+  const imageFor = (id) => {
+    if (imgCache.has(id)) return imgCache.get(id);
+    const c = pdfImageCanvas(objs.get(id), needSide());
+    imgCache.set(id, c);
+    objs.delete(id);
+    return c;
+  };
   const moveText = (x, y) => { st.x = st.lineX += x; st.y = st.lineY += y; };
   const showText = (glyphs) => {
     const f = st.font;
@@ -491,10 +540,10 @@ async function pdfPageItems(pdfjs, page, oc, notes) {
           } else mc.push({});
           break;
         case OPS.endMarkedContent: mc.pop(); break;
-        case OPS.paintImageXObject: emitImage(pdfImageCanvas(objs.get(a[0])), st.fa); break;
-        case OPS.paintInlineImageXObject: emitImage(pdfImageCanvas(a[0]), st.fa); break;
+        case OPS.paintImageXObject: emitImage(imageFor(a[0]), st.fa); break;
+        case OPS.paintInlineImageXObject: emitImage(pdfImageCanvas(a[0], needSide()), st.fa); break;
         case OPS.paintImageXObjectRepeat: {
-          const img = pdfImageCanvas(objs.get(a[0]));
+          const img = imageFor(a[0]);
           const pos = a[3] || [];
           for (let k = 0; k + 1 < pos.length; k += 2) { save(); st.ctm = pm(st.ctm, [a[1], 0, 0, a[2], pos[k], pos[k + 1]]); emitImage(img, st.fa); restore(); }
           break;
@@ -502,7 +551,7 @@ async function pdfPageItems(pdfjs, page, oc, notes) {
         case OPS.paintImageMaskXObject: {
           const m = a[0] && typeof a[0].data === 'string' ? objs.get(a[0].data) : a[0];
           const F = fillSpec();
-          emitImage(pdfMaskCanvas(m, F?.kind === 'grad' ? pdfHex(pdfStopAt(F.ir[3], 0.5)) : F?.color), st.fa);
+          emitImage(pdfMaskCanvas(m, F?.kind === 'grad' ? pdfHex(pdfStopAt(F.ir[3], 0.5)) : F?.color, needSide()), st.fa);
           break;
         }
         case OPS.paintImageMaskXObjectGroup:
@@ -827,16 +876,39 @@ async function pdfTextLayers(runs, ab, page, notes) {
 }
 
 /* ---------- open / place ---------- */
+async function pdfHead(src) { return src.read(0, Math.min(src.size, 1 << 20)); }
 function pdfLooksLikePDF(bytes) {
   const head = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 1024)));
   return head.includes('%PDF-');
 }
 /* Reads every page into artboards and layers. Returns { pages: [{ w, h, layers, groups, background }], notes, own } */
-async function pdfReadDesign(bytes) {
+async function pdfReadDesign(input, head = null) {
   const pdfjs = await loadPdfJs();
   const notes = new Set();
-  const task = pdfjs.getDocument({ data: bytes, fontExtraProperties: true, isEvalSupported: false, disableFontFace: true, enableXfa: false, verbosity: 0, useSystemFonts: false, stopAtErrors: false });
-  const doc = await task.promise;
+  const src = pdfSource(input);
+  const inMemory = !!(src.bytes && src.size <= 64 * 1024 * 1024);
+  const first = inMemory ? null : (head || await src.read(0, Math.min(src.size, 1 << 20)));
+  const open = () => {
+    const opts = { fontExtraProperties: true, isEvalSupported: false, disableFontFace: true, enableXfa: false, verbosity: 0, useSystemFonts: false, stopAtErrors: false };
+    if (inMemory) opts.data = src.bytes;
+    else {
+      // pdf.js asks for byte ranges as it needs them; only those are read from the file
+      const range = new pdfjs.PDFDataRangeTransport(src.size, first);
+      range.requestDataRange = (begin, end) => {
+        src.read(begin, end).then((chunk) => range.onDataRange(begin, chunk)).catch((err) => { console.error('Couldn’t read part of the file', err); range.abort?.(); });
+      };
+      Object.assign(opts, { range, length: src.size, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true });
+    }
+    task = pdfjs.getDocument(opts);
+    return task.promise;
+  };
+  // closing the file: pdf.js closes it (and its worker, with everything it has read) through the loading task
+  let task = null;
+  const close = async () => { const t = task; task = null; try { await t?.destroy(); } catch (_) { /* closed */ } };
+  // pdf.js keeps every part of the file it has read until the file is closed, so a big file is closed and opened
+  // again for each page: only one page's photos are ever in memory
+  const fresh = !inMemory && src.size > 192 * 1024 * 1024;
+  let doc = await open();
   try {
     let own = false;
     try { const meta = await doc.getMetadata(); own = /Oholio Design/.test(meta?.info?.Producer || ''); } catch (_) { /* no metadata */ }
@@ -849,6 +921,7 @@ async function pdfReadDesign(bytes) {
     let x = 0;
     for (let i = 1; i <= n; i++) {
       if (n > 1) busy(true, `Opening page ${i} of ${n}…`);
+      if (fresh && i > 1) { await close(); doc = await open(); }
       const page = await doc.getPage(i);
       const res = await pdfPageItems(pdfjs, page, oc, notes);
       const w = Math.max(1, Math.round(res.w)), h = Math.max(1, Math.round(res.h));
@@ -861,7 +934,7 @@ async function pdfReadDesign(bytes) {
       page.cleanup();
     }
     return { pages, notes, own };
-  } finally { try { await doc.destroy(); } catch (_) { /* closed */ } }
+  } finally { await close(); }
 }
 function pdfNoteToast(name, notes) {
   const list = [...notes];
@@ -872,15 +945,18 @@ function pdfNoteToast(name, notes) {
   toast(`Opened “${name}”. Close, but not exact: ${say}.`, 'info', 9000);
 }
 /* File › Open (or a file opened while nothing else is): a new design with an artboard per page */
-async function openVectorFile(bytes, name, path = null) {
+async function openVectorFile(input, name, path = null) {
   const base = (name || 'Design').replace(/\.[a-z0-9]+$/i, '');
-  if (!pdfLooksLikePDF(bytes)) {
+  const src = pdfSource(input);
+  let head;
+  try { head = await pdfHead(src); } catch (err) { toast(`Couldn’t read “${name}”: ${err?.message || err}`, 'error', 8000); return false; }
+  if (!pdfLooksLikePDF(head)) {
     toast(/\.ai$/i.test(name) ? `“${name}” was saved without its PDF copy, so it can’t be read here. In Illustrator, choose File › Save As, pick Illustrator, and tick “Create PDF Compatible File”, then open it again.` : `“${name}” isn’t a PDF Oholio Design can read.`, 'error', 11000);
     return false;
   }
-  busy(true, 'Opening ' + (name || 'file') + '…'); await nextFrame();
+  busy(true, 'Opening ' + (name || 'file') + (src.size > 256 * 1024 * 1024 ? ` (${(src.size / 1073741824).toFixed(1)} GB, this can take a minute)` : '') + '…'); await nextFrame();
   let r;
-  try { r = await pdfReadDesign(bytes); }
+  try { r = await pdfReadDesign(src, head); }
   catch (err) {
     console.error(err);
     busy(false);
@@ -902,11 +978,14 @@ async function openVectorFile(bytes, name, path = null) {
   return true;
 }
 /* dropped or pasted into an open design: the first page's artwork goes onto the current artboard as a group */
-async function placeVectorFile(bytes, name, at = null) {
-  if (!pdfLooksLikePDF(bytes)) return openVectorFile(bytes, name);
+async function placeVectorFile(input, name, at = null) {
+  const src = pdfSource(input);
+  let head;
+  try { head = await pdfHead(src); } catch (err) { toast(`Couldn’t read “${name}”: ${err?.message || err}`, 'error', 8000); return false; }
+  if (!pdfLooksLikePDF(head)) return openVectorFile(src, name);
   busy(true, 'Placing ' + (name || 'file') + '…'); await nextFrame();
   let r;
-  try { r = await pdfReadDesign(bytes); }
+  try { r = await pdfReadDesign(src, head); }
   catch (err) { console.error(err); busy(false); toast(`Couldn’t read “${name}”: ${err?.message || err}`, 'error', 9000); return false; }
   busy(false);
   const P = r.pages[0];

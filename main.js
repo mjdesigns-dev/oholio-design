@@ -151,10 +151,35 @@ const toBuffer = (data) => {
   if (data instanceof ArrayBuffer) return Buffer.from(new Uint8Array(data));
   return Buffer.from(data);
 };
+/* A file the window asked to open. Big Illustrator files and PDFs (they can be gigabytes) aren't read here: the
+   window gets their name and size and reads just the parts it needs with read-file-range, so the whole file never
+   has to fit through to the window or sit in memory at once. */
+const LAZY_EXTS = ['.ai', '.pdf'];
+const LAZY_FROM = 32 * 1024 * 1024;            // bigger than this: read in parts
+const TOO_BIG = 400 * 1024 * 1024;             // other files bigger than this can't be opened in one go
+const openedPaths = new Set();                 // files the person picked, which the window may read parts of
 async function readForRenderer(p) {
+  const st = await fs.stat(p);
+  const base = { name: path.basename(p), path: p, size: st.size };
+  if (LAZY_EXTS.includes(path.extname(p).toLowerCase()) && st.size > LAZY_FROM) { openedPaths.add(p); return { ...base, data: null, lazy: true }; }
+  if (st.size > TOO_BIG) return { ...base, data: null, tooBig: true };
   const data = await fs.readFile(p);
-  return { name: path.basename(p), path: p, data: new Uint8Array(data) };
+  return { ...base, data: new Uint8Array(data) };
 }
+/* one part of a big file (open handles are kept briefly, since the reader asks for many parts in a row) */
+const rangeHandles = new Map();
+ipcMain.handle('read-file-range', async (_e, { path: p, start, end }) => {
+  if (!openedPaths.has(p)) throw new Error('That file wasn’t opened.');
+  const len = Math.max(0, Math.min(end, 2 ** 53) - start);
+  if (!(start >= 0) || len > 256 * 1024 * 1024) throw new Error('Bad range');
+  let h = rangeHandles.get(p);
+  if (!h) { h = { fh: await fs.open(p, 'r'), timer: null }; rangeHandles.set(p, h); }
+  clearTimeout(h.timer);
+  h.timer = setTimeout(() => { rangeHandles.delete(p); h.fh.close().catch(() => {}); }, 30000);
+  const buf = Buffer.allocUnsafe(len);
+  const { bytesRead } = await h.fh.read(buf, 0, len, start);
+  return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
+});
 ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, data }) => {
   let target = knownPath;
   if (!target) {

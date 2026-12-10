@@ -192,6 +192,11 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.18.3
+
+- **Huge Illustrator files and PDFs open without crashing.** Files of 1–2 GB (big print files full of photos) used to turn the window white. Oholio Design now reads only the parts of the file it needs, one page at a time, straight from the disk, and keeps each photo at the size your design needs (about 4 pixels per point it's shown at, up to 8,192 pixels across) instead of its full original size. A 1.6 GB test file with five pages of 8,000-pixel photos opens in under 20 seconds and stays under 2 GB of memory. Dragging a big file onto a design works the same way.
+- Opening any Illustrator file or PDF no longer leaves memory in use afterwards.
+
 ## What's new in v0.18.2
 
 - **Text in fonts installed on your Mac now exports as editable text in Illustrator.** Fonts you've installed yourself (like Nohemi), Adobe Fonts and Mac system fonts couldn't be read for their letter shapes, so their text went into .ai files as pictures. It now goes in as real text in that font. The same fix makes **Create outlines**, warped text and text on a path work with installed fonts, and variable fonts use the weight you picked.

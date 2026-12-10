@@ -114,7 +114,7 @@ const Profiles = {
     UI.renderProfileButton();
     setTimeout(() => offerICloudMove(), 700);
     const files = this.pendingFiles.splice(0);
-    for (const f of files) await IO.handleBlob(new Blob([f.data]), f.name, f.path);
+    for (const f of files) await IO.handleBlob(IO.fromNative(f), f.name, f.path);
   },
   async signOut() {
     if (!this.current) return;

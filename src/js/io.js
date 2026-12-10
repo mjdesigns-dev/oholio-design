@@ -23,17 +23,28 @@ const IO = {
       const kinds = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ai', 'pdf', PROJECT_EXT, 'ochre', 'json'];
       const filters = isMac ? [] : [{ name: 'Images, Illustrator files, PDFs and Oholio Design projects', extensions: kinds }, { name: 'All files', extensions: ['*'] }];
       const f = await window.oholiNative.openFile({ filters });
-      if (f) await IO.handleBlob(new Blob([f.data]), f.name, f.path);
+      if (f) await IO.handleBlob(IO.fromNative(f), f.name, f.path);
       return;
     }
     const inp = $('#fileInput');
     inp.value = '';
     inp.click();
   },
+  /* a file from the desktop app: its bytes, or (for very big ones) a note to read it in parts */
+  fromNative(f) { return f.data ? new Blob([f.data]) : { lazy: !!f.lazy, tooBig: !!f.tooBig, size: f.size || 0, path: f.path, name: f.name }; },
   async handleFiles(files, at) { for (const f of files) await IO.handleBlob(f, f.name, null, at); },
 
   async handleBlob(blob, name = 'image', path = null, at = null) {
     const lower = (name || '').toLowerCase();
+    if (blob && !(blob instanceof Blob)) {
+      // a very big file from the desktop app: Illustrator files and PDFs are read in parts; anything else is too big
+      if (blob.lazy && /\.(ai|pdf)$/.test(lower)) {
+        const src = pdfSourceFromPath(blob.path, blob.size);
+        if (!App.doc || UI.homeOpen() || (path && !at)) await openVectorFile(src, name, path);
+        else await placeVectorFile(src, name, at);
+      } else toast(`“${name}” is ${(blob.size / 1073741824).toFixed(1)} GB, too big to open as a picture. Save a smaller copy and open that.`, 'error', 9000);
+      return;
+    }
     if (/\.(oholi|ochre|json)$/.test(lower)) {
       try {
         const data = JSON.parse(await blob.text());
@@ -47,9 +58,10 @@ const IO = {
     }
     // Illustrator files and PDFs: opened as a new design, or placed into the open one when dropped onto it
     if (/\.(ai|pdf)$/.test(lower) || blob.type === 'application/pdf') {
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      if (!App.doc || UI.homeOpen() || (path && !at)) await openVectorFile(bytes, name, path);
-      else await placeVectorFile(bytes, name, at);
+      // read in parts straight from the file, however big it is
+      const src = pdfSourceFromBlob(blob);
+      if (!App.doc || UI.homeOpen() || (path && !at)) await openVectorFile(src, name, path);
+      else await placeVectorFile(src, name, at);
       return;
     }
     if (/\.(eps|ps)$/.test(lower)) { toast(`“${name}” is an EPS file, which can’t be opened here. In Illustrator, save it as a PDF, or as an .ai file with “Create PDF Compatible File” ticked.`, 'error', 9000); return; }
