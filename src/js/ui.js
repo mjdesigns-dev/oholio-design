@@ -18,7 +18,9 @@ function slider({ label, min, max, step = 1, get, set, commitLabel, suffix = '',
   const sync = () => { const v = get(); r.value = clamp(v, min, max); setRangeFill(r); if (document.activeElement !== n) n.value = +Number(v).toFixed(step < 1 ? 2 : 0); };
   r.addEventListener('input', () => { set(parseFloat(r.value)); n.value = r.value; setRangeFill(r); requestRender(); UI.syncProps(); });
   r.addEventListener('change', () => commit(commitLabel || label));
+  n.addEventListener('input', () => { const t = parseFloat(n.value); if (!Number.isFinite(t)) return; set(clamp(t, hardMin, hardMax)); r.value = clamp(t, min, max); setRangeFill(r); requestRender(); });
   n.addEventListener('change', () => { const v = clamp(parseFloat(n.value) || 0, hardMin, hardMax); set(v); sync(); requestRender(); commit(commitLabel || label); UI.syncProps(); });
+  n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); n.blur(); } });
   bind(sync);
   return el('div', { class: 'ctl ctl-slider' },
     el('div', { class: 'ctl-top' }, el('label', { for: rid }, label), el('span', { class: 'num-wrap' }, n, suffix ? el('span', { class: 'suffix' }, suffix) : null)), r);
@@ -644,7 +646,7 @@ function applyKitColor(c) {
   if (!Ls.length) { App.opts.brush.color = c; App.opts.pencil.stroke = c; toast('Set as brush and pencil color. Select text or a shape to recolor it.'); UI.refreshOptions(); return; }
   for (const L of Ls) {
     if (L.type === 'text') L.color = c;
-    else if (L.type === 'shape') { L.fill.color = c; if (L.fill.type === 'none') L.fill.type = 'solid'; }
+    else if (L.type === 'shape') fillSetColor(L.fill, c);
     else if (L.type === 'vector') for (const p of L.paths) { if (p.fill) p.fill = { ...p.fill, color: c }; else p.stroke = c; touchPath(p); }
   }
   commit('Brand color'); UI.syncProps(); requestRender();
@@ -778,14 +780,20 @@ function fxPreview(type, L) {
   drawText(x, P);
   return c;
 }
-function fillControls(f, commitLabel, w, refresh, onNone) {
+function fillControls(f, commitLabel, w, refresh, onNone, L = null) {
   const grad = f.type === 'linear' || f.type === 'radial';
-  const kids = [segmented({ options: [['solid', 'Solid'], ['linear', 'Linear'], ['radial', 'Radial'], ['none', 'No fill']], get: () => f.type, set: (v) => {
+  const kids = [segmented({ cls: 'seg-fill', options: [['solid', 'Solid'], ['linear', 'Linear'], ['radial', 'Radial'], ['points', 'Points'], ['none', 'None']], get: () => f.type, set: (v) => {
+    const was = f.type;
     f.type = v;
     if (v === 'none') onNone?.();
     if (v === 'solid' && f.color === 'transparent') f.color = f.color2 !== 'transparent' ? f.color2 : '#0b8433';
+    // Points: start with four points and put them right on the shape to click and change
+    if (v === 'points' && was !== 'points') { if (L) gpStart(L, true); else if (!f.points?.length) gpSeed(f); }
+    if (v !== 'points' && L && GP.id === L.id) GP.on = false;
+    if (L?.type === 'vector') touchFill(L);
     refresh();
-  }, commitLabel })];
+  }, commitLabel: commitLabel || 'Fill' })];
+  if (f.type === 'points') return kids.concat(gradientPointsControls(f, L, commitLabel, w));
   if (f.type === 'none') kids.push(el('p', { class: 'help' }, 'The inside is transparent. Set the border or stroke below to keep the outline visible.'));
   if (grad) kids.push(gradientBar(f));
   if (f.type !== 'none') kids.push(colorField({ label: f.type === 'solid' ? 'Color' : 'From', get: () => f.color, set: (v) => { f.color = v; w?.(); }, commitLabel, allowTransparent: grad }));
@@ -820,7 +828,7 @@ function buildShapeProps(box, L) {
     L.shape === 'star' ? slider({ label: 'Points', min: 3, max: 24, get: () => L.points || 5, set: (v) => { L.points = v; } }) : null,
     L.shape === 'polygon' ? slider({ label: 'Sides', min: 3, max: 24, get: () => L.sides || 6, set: (v) => { L.sides = v; } }) : null,
     el('div', { class: 'btn-row-text' }, textButton('Convert to vector path', () => convertSelectionToVector(), 'btn-small', 'outline'), textButton('Make photo frame', () => Actions.clip(), 'btn-small', 'frame'))));
-  box.append(section('Fill', ...fillControls(L.fill, 'Fill', null, () => UI.refreshProps(true), () => { if (ensureVisibleStroke(L, Math.min(L.w, L.h), L.fill.color === '#ffffff' ? '#14173a' : L.fill.color)) toast('No fill. Oholio Design added a border so the shape stays visible.'); })));
+  box.append(section('Fill', ...fillControls(L.fill, 'Fill', null, () => UI.refreshProps(true), () => { if (ensureVisibleStroke(L, Math.min(L.w, L.h), L.fill.color === '#ffffff' ? '#14173a' : L.fill.color)) toast('No fill. Oholio Design added a border so the shape stays visible.'); }, L)));
   box.append(section('Border',
     slider({ label: 'Width', min: 0, max: 80, hardMax: 1000, get: () => L.strokeWidth, set: (v) => { L.strokeWidth = v; }, suffix: 'px', commitLabel: 'Border' }),
     colorField({ label: 'Color', get: () => L.stroke, set: (v) => { L.stroke = v; }, commitLabel: 'Border' })));
@@ -833,7 +841,7 @@ function buildVectorProps(box, L) {
     const p = L.paths[0];
     if (!p.fill) p.fill = { type: 'none', color: BRAND.colors.accent, color2: BRAND.colors.primary, angle: 90 };
     if (p.noFill) { p.noFill = false; p.fill.type = 'none'; }
-    box.append(section('Fill', ...fillControls(p.fill, 'Fill', touchAll, () => UI.refreshProps(true), () => { const t = { stroke: p.stroke, strokeWidth: (p.strokeWidth || 0) * sc }; if (ensureVisibleStroke(t, Math.min(L.w, L.h), p.fill.color === '#ffffff' ? '#14173a' : p.fill.color)) { p.stroke = t.stroke; p.strokeWidth = t.strokeWidth / sc; p.seam = false; touchAll(); toast('No fill. Oholio Design added a stroke so the path stays visible.'); } })));
+    box.append(section('Fill', ...fillControls(p.fill, 'Fill', touchAll, () => UI.refreshProps(true), () => { const t = { stroke: p.stroke, strokeWidth: (p.strokeWidth || 0) * sc }; if (ensureVisibleStroke(t, Math.min(L.w, L.h), p.fill.color === '#ffffff' ? '#14173a' : p.fill.color)) { p.stroke = t.stroke; p.strokeWidth = t.strokeWidth / sc; p.seam = false; touchAll(); toast('No fill. Oholio Design added a stroke so the path stays visible.'); } }, L)));
     box.append(section('Stroke',
       slider({ label: 'Width', min: 0, max: 60, hardMax: 2000, get: () => (p.stroke ? (p.strokeWidth || 0) * sc : 0), set: (v) => { p.strokeWidth = v / sc; if (!p.stroke && v > 0) p.stroke = '#14173a'; p.seam = false; }, suffix: 'px', commitLabel: 'Stroke' }),
       colorField({ label: 'Color', get: () => p.stroke || '#14173a', set: (v) => { p.stroke = v; p.seam = false; if (!p.strokeWidth) p.strokeWidth = 2 / sc; }, commitLabel: 'Stroke' }),

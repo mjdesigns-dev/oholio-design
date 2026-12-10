@@ -1,6 +1,6 @@
-- A new logo: the white pen on bright green
-- A brighter green look throughout the app, in light and dark mode, taken from the new logo
-- The new logo on the app icon (Mac and Windows), the sign-in screen, the home screen, the top bar, the update notice and the download page
-- Profile pictures, new shapes, the Oholio green background and the Brand Kit's starting colors use the new greens
+- Points gradients: choose Fill › Points, then click spots on a shape and pick a color for each to make your own gradients
+- Letter spacing goes up to 3,000, and you can type any amount in the box next to the slider
+- Small or see-through pictures are much easier to click and drag
+- The number next to every slider is now a box you can type in
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

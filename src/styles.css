@@ -256,9 +256,13 @@ button:disabled { cursor: default; opacity: 0.4; }
 .num::-webkit-inner-spin-button, .num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .num:hover { border-color: var(--line); }
 .num:focus { border-color: var(--primary); background: var(--panel-2); outline: none; }
+/* the number next to a slider is a box you can type in, so it looks like one */
+.ctl-slider .num { width: 58px; background: var(--panel-2); border-color: var(--line); cursor: text; }
+.ctl-slider .num:hover { border-color: var(--faint); }
+.ctl-slider .num:focus { border-color: var(--primary); }
 .numbox { min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 0 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--faint); font-weight: 700; font-size: 11px; }
 .numbox:focus-within { border-color: var(--primary); }
-.numbox .num { flex: 1; min-width: 0; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 6px 7px 0; }
+.numbox .num, .numbox .num:hover { flex: 1; min-width: 0; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 6px 7px 0; }
 .select { min-width: 0; width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); font-weight: 600; }
 .select:focus { border-color: var(--primary); outline: none; }
 .select-small { width: auto; padding: 5px 7px; font-size: 12px; }
@@ -1375,3 +1379,11 @@ body.dragging-design .hs-folder, body.dragging-design .folder-card { border-styl
 .wordmark-sub { font-weight: 500; opacity: 0.72; }
 .hr-avatar { position: relative; }
 .list-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Fill: Solid / Linear / Radial / Points / None on one row */
+.seg.seg-fill { display: flex; flex-wrap: nowrap; width: 100%; }
+.seg.seg-fill .seg-btn { flex: 1 1 auto; min-width: 0; padding: 0 5px; }
+/* Points gradient: the box with the points */
+.gp-pad { max-width: 100%; }
+.gp-pad-canvas { display: block; max-width: 100%; border-radius: 10px; cursor: copy; touch-action: none; box-shadow: inset 0 0 0 1px var(--line); }
+.gp-btns { flex-wrap: wrap; }

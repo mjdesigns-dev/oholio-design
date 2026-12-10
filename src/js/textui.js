@@ -58,7 +58,7 @@ function buildTextDesign(box, L) {
     bind(() => { const m = box.querySelector('.box-w-mode'); if (m) m.textContent = L.boxW ? 'Fixed' : 'Fits the text'; });
   }
   box.append(section('Spacing',
-    slider({ label: 'Letter spacing', min: -100, max: 800, get: () => L.tracking, set: (v) => { L.tracking = v; remeasureText(L); } }),
+    slider({ label: 'Letter spacing', min: -100, max: 3000, hardMin: -500, hardMax: 3000, get: () => L.tracking, set: (v) => { L.tracking = v; remeasureText(L); } }),
     slider({ label: 'Line height', min: 0.6, max: 2.5, step: 0.05, get: () => L.lineHeight, set: (v) => { L.lineHeight = v; remeasureText(L); } })));
   box.append(section('Outlines',
     textButton('Create outlines', () => createOutlinesFor([L]), 'btn-block create-outlines', 'outline'),

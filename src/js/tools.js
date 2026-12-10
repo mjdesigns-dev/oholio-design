@@ -103,19 +103,62 @@ function alphaAt(L, dx, dy) {
   if (x < 0 || y < 0 || x >= img.width || y >= img.height) return 0;
   try { return img.getContext('2d').getImageData(x, y, 1, 1).data[3]; } catch (_) { return 255; }
 }
+/* the most solid pixel near a spot on a picture (r is in design units), so thin or soft edges still count */
+function alphaNear(L, dx, dy, r) {
+  const img = imageRender(L);
+  const p = docToLocal(L, dx, dy);
+  const kx = img.width / L.w, ky = img.height / L.h;
+  const cx = (p.x + L.w / 2) * kx, cy = (p.y + L.h / 2) * ky;
+  const rx = Math.min(48, Math.max(1, r * kx)), ry = Math.min(48, Math.max(1, r * ky));
+  const x0 = Math.max(0, Math.floor(cx - rx)), y0 = Math.max(0, Math.floor(cy - ry));
+  const x1 = Math.min(img.width, Math.ceil(cx + rx)), y1 = Math.min(img.height, Math.ceil(cy + ry));
+  if (x1 <= x0 || y1 <= y0) return 0;
+  try {
+    const d = img.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    let m = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > m) { m = d[i]; if (m >= 255) break; }
+    return m;
+  } catch (_) { return 255; }
+}
+/* What a click lands on, topmost first. Pictures with see-through parts count where they're solid (or within a
+   few pixels of it); a picture that's selected or small on screen counts anywhere in its box; and a click in the
+   see-through part of a picture's box still picks it over a much bigger layer underneath (like a background). */
 function pickLayer(d, filter) {
-  const pad = 3 / App.view.zoom;
+  const z = App.view.zoom;
+  const pad = 3 / z, minBox = 18 / z;
+  let boxHit = null;
   for (let i = App.layers.length - 1; i >= 0; i--) {
     const L = App.layers[i];
     if (!L.visible || (filter && !filter(L))) continue;
     const ab = getAB(L.ab);
     if (ab && (d.x < ab.x || d.x > ab.x + ab.w || d.y < ab.y || d.y > ab.y + ab.h)) continue;
-    if (!hitLayer(L, d.x, d.y, pad)) continue;
-    if (L.type === 'image' && !L.frame && (L.mask || L.drawing || L.src.__hasAlpha || L.fade?.type !== 'none')) { if (alphaAt(L, d.x, d.y) < 12) continue; }
+    // tiny layers get a target about 18 pixels across, however far you're zoomed out
+    const q = docToLocal(L, d.x, d.y);
+    const ex = Math.max(L.type === 'shape' && L.shape === 'line' ? Math.max(pad, 8) : pad, (minBox - L.w) / 2);
+    const ey = Math.max(L.type === 'shape' && L.shape === 'line' ? Math.max(pad, 8) : pad, (minBox - L.h) / 2);
+    if (Math.abs(q.x) > L.w / 2 + ex || Math.abs(q.y) > L.h / 2 + ey) continue;
+    if (L.type === 'image' && !L.frame && (L.mask || L.drawing || L.src.__hasAlpha || L.fade?.type !== 'none')) {
+      const small = L.w * z < 90 || L.h * z < 90;
+      if (!small && !isSelected(L.id) && alphaNear(L, d.x, d.y, 6 / z) < 12) { if (!boxHit) boxHit = L; continue; }
+    }
     if (L.type === 'image' && L.frame) { const lp = docToLocal(L, d.x, d.y); const g = _mc; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); const rule = framePath(g, L.frame, L.w, L.h, L); const inside = g.isPointInPath(lp.x, lp.y, rule || 'nonzero'); g.restore(); if (!inside) continue; }
+    if (boxHit && L.w * L.h > boxHit.w * boxHit.h * 3) return boxHit;
     return L;
   }
-  return null;
+  return boxHit;
+}
+/* The resize handle under the pointer. Inside a small selection a press moves it instead: on a small picture the
+   handles cover most of it, which made it hard to drag. The outer half of each handle still resizes. */
+function moveHandleAt(p) {
+  const h = hitHandles(currentHandles(), p);
+  if (!h || h.id === 'rot') return h;
+  const Ls = selectedLayers();
+  if (!Ls.length) return h;
+  const d = screenToDoc(p.x, p.y), z = App.view.zoom, m = 3 / z;
+  let inside, minSide;
+  if (Ls.length === 1) { const L = Ls[0]; const q = docToLocal(L, d.x, d.y); inside = Math.abs(q.x) <= L.w / 2 - m && Math.abs(q.y) <= L.h / 2 - m; minSide = Math.min(L.w, L.h) * z; }
+  else { const b = selectionBounds(Ls); inside = d.x >= b.x + m && d.x <= b.x + b.w - m && d.y >= b.y + m && d.y <= b.y + b.h - m; minSide = Math.min(b.w, b.h) * z; }
+  return inside && minSide < 64 ? null : h;
 }
 function hitHandles(list, p) {
   for (const h of list) { const r = h.id === 'rot' ? 12 : 9; if (Math.hypot(p.x - h.x, p.y - h.y) <= r) return h; }
@@ -169,6 +212,7 @@ function onPointerDown(e) {
     const gh = guideHit(p);
     if (gh && !hitHandles(currentHandles(), p)) { startGuideMove(gh); return; }
   }
+  if (gpPointerDown(e, p, d)) return;      // editing a Points gradient right on the shape
   switch (App.tool) {
     case 'move': return downMove(e, p, d);
     case 'direct': return directDown(e, p, d);
@@ -197,7 +241,7 @@ function beginTransform(mode, extra = {}) {
 function downMove(e, p, d) {
   const Ls = selectedLayers();
   if (Ls.length && !Ls.some((l) => l.locked)) {
-    const h = hitHandles(currentHandles(), p);
+    const h = moveHandleAt(p);
     if (h) {
       const single = Ls.length === 1 ? Ls[0] : null;
       if (h.id === 'rot') {
@@ -283,7 +327,7 @@ function onPointerMove(e) {
     if (rulerHit(p)) { Stage.inRuler = true; Stage.canvas.style.cursor = 'default'; UI.setCoords?.(d); return; }
     if (Stage.inRuler) { Stage.inRuler = false; Drag.cursor = null; updateCursor(); }
     if ((App.tool === 'move' || App.tool === 'direct') && App.doc) {
-      const h = App.tool === 'move' ? hitHandles(currentHandles(), p) : null;
+      const h = App.tool === 'move' ? moveHandleAt(p) : null;
       const gh = !h && App.tool === 'move' ? guideHit(p) : null;
       const lab = !h && !gh && App.tool === 'move' ? artboardLabelAt(p) : null;
       const cur = h ? handleCursor(h, selectedLayer()?.rot || 0) : gh ? (gh.g.axis === 'x' ? 'ew-resize' : 'ns-resize') : lab ? 'move' : null;
@@ -328,6 +372,7 @@ function onPointerMove(e) {
     case 'cropPan': case 'cropResize': case 'frameScale': cropDrag(e, d); break;
     case 'guide': guideDrag(p, d); break;
     case 'textSelect': textPointerMove(e, d); break;
+    case 'gpDrag': gpPointerMove(d); break;
   }
 }
 
@@ -336,6 +381,7 @@ function onPointerUp(e) {
   Drag.mode = null;
   try { Stage.canvas.releasePointerCapture(e.pointerId); } catch (_) { /* not captured */ }
   App.guides = [];
+  if (mode === 'gpDrag') { gpPointerUp(); updateCursor(); requestRender(); return; }
   if (mode === 'move' && !Drag.moved && !Drag.dup && Drag.clickEdit) { const T = getLayer(Drag.clickEdit); Drag.clickEdit = null; if (T && !T.locked) startTextEdit(T, !textCanvasEdit(T), Drag.start.d); }
   else if (mode === 'move' && App.dropFrame?.dragId) { if (!dropPhotoInFrame()) commit('Move'); }
   else if (mode === 'move' && (Drag.moved || Drag.dup)) { reassignArtboards(); commit(Drag.dup ? 'Duplicate' : 'Move'); }
@@ -826,7 +872,7 @@ function applyPickedColor(hex) {
   App.opts.brush.color = hex;
   const L = selectedLayer();
   if (L && !L.locked && L.type === 'text') { L.color = hex; commit('Color'); }
-  else if (L && !L.locked && L.type === 'shape') { L.fill.color = hex; if (L.fill.type === 'none') L.fill.type = 'solid'; commit('Color'); }
+  else if (L && !L.locked && L.type === 'shape') { fillSetColor(L.fill, hex); commit('Color'); }
   else if (L && !L.locked && L.type === 'vector' && L.paths.length === 1) { const p = L.paths[0]; if (p.fill) { p.fill = { ...p.fill, type: 'solid', color: hex }; } else p.stroke = hex; commit('Color'); }
   UI.refreshOptions?.(); UI.refreshProps?.(true);
   requestRender();
@@ -1382,6 +1428,7 @@ function onKeyDown(e) {
   if (e.key === 'Escape') {
     if ($('#modalBack')) { closeModal(); return; }
     if (closePopover() || closeContextMenu?.()) return;
+    if (gpKeyDown(e)) return;
     if (App.crop) { cancelCrop(); setTool('move'); return; }
     if (App.pen) { App.pen.nodes?.length >= 2 ? finishPen() : cancelPen(); return; }
     if (App.curve) { finishCurve(); return; }
@@ -1399,6 +1446,7 @@ function onKeyDown(e) {
   }
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
+    if (gpKeyDown(e)) return;
     if ((App.tool === 'direct' || App.tool === 'curve') && directDeleteNodes()) return;
     if (App.sel.length) { Actions.remove(); return; }
     if (App.artboardSelected) deleteArtboard();

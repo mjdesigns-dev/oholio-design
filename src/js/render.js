@@ -480,8 +480,76 @@ function addGradientStops(g, f) {
   g.addColorStop(0, s.A); g.addColorStop(s.mid, s.M); g.addColorStop(1, s.B);
   return g;
 }
+/* "Points" gradients: colors pinned to spots on the shape ({x, y} from 0 to 1 across its box), blended smoothly
+   between them like a freeform gradient. Each spot keeps its own color exactly; Smoothness sets how far colors
+   spread into each other. The blend is worked out on a small grid and drawn scaled up, which stays smooth. */
+const POINTS_CACHE = new Map();
+function pointsPower(f) { return 0.55 + (1 - clamp(f.smooth ?? 50, 0, 100) / 100) * 1.9; }
+function pointsList(f) {
+  return (f.points || []).filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.color).map((p) => {
+    const clear = p.color === 'transparent';
+    const { r, g, b } = hexToRgb(clear ? '#000000' : p.color);
+    return { x: p.x, y: p.y, r, g, b, a: clear ? 0 : 1 };
+  });
+}
+/* the blended color at one spot (u, v from 0 to 1), for a box that is `aspect` times wider than tall */
+function pointsColorAt(f, u, v, aspect = 1) {
+  const P = pointsList(f);
+  if (!P.length) return f.color || '#000000';
+  const sx = Math.max(1, aspect), sy = Math.max(1, 1 / aspect), pw = pointsPower(f);
+  let W = 0, R = 0, G = 0, B = 0, A = 0;
+  for (const p of P) {
+    const dx = (u - p.x) * sx, dy = (v - p.y) * sy;
+    const w = Math.pow(dx * dx + dy * dy + 1e-5, -pw);
+    W += w; R += w * p.r * p.a; G += w * p.g * p.a; B += w * p.b * p.a; A += w * p.a;
+  }
+  return A > 0 ? rgbToHex(Math.round(R / A), Math.round(G / A), Math.round(B / A)) : '#000000';
+}
+/* the blend as a canvas; `pad` extra cells on each side keep the edges solid when it's drawn scaled up */
+function pointsGradientCanvas(f, w, h, res = (typeof RENDER_EXPORT !== 'undefined' && RENDER_EXPORT.on) ? 520 : 240, pad = 2) {
+  const P = pointsList(f);
+  const k = Math.max(w, h) || 1;
+  const cw = Math.max(2, Math.round(res * w / k)), ch = Math.max(2, Math.round(res * h / k));
+  const key = `${cw}x${ch}p${pad}s${f.smooth ?? 50}|` + P.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.r},${p.g},${p.b},${p.a}`).join(';');
+  const hit = POINTS_CACHE.get(key);
+  if (hit) { POINTS_CACHE.delete(key); POINTS_CACHE.set(key, hit); return hit; }
+  const W = cw + pad * 2, H = ch + pad * 2;
+  const c = newCanvas(W, H), x = c.getContext('2d');
+  if (!P.length) { x.fillStyle = f.color || '#000'; x.fillRect(0, 0, W, H); }
+  else {
+    const img = x.createImageData(W, H), d = img.data, pw = pointsPower(f);
+    const n = P.length, px = new Float64Array(n), py = new Float64Array(n);
+    for (let i = 0; i < n; i++) { px[i] = P[i].x * (cw - 1) + pad; py[i] = P[i].y * (ch - 1) + pad; }
+    const eps = Math.pow(Math.max(cw, ch) * 0.003, 2) + 1e-6;
+    let o = 0;
+    for (let j = 0; j < H; j++) {
+      for (let i = 0; i < W; i++, o += 4) {
+        let Ws = 0, R = 0, G = 0, B = 0, A = 0;
+        for (let q = 0; q < n; q++) {
+          const dx = i - px[q], dy = j - py[q];
+          const wq = Math.pow(dx * dx + dy * dy + eps, -pw), p = P[q], wa = wq * p.a;
+          Ws += wq; R += wa * p.r; G += wa * p.g; B += wa * p.b; A += wa;
+        }
+        if (A > 0) { d[o] = R / A; d[o + 1] = G / A; d[o + 2] = B / A; }
+        d[o + 3] = Math.round((A / Ws) * 255);
+      }
+    }
+    x.putImageData(img, 0, 0);
+  }
+  c.__pad = pad; c.__cw = cw; c.__ch = ch;
+  POINTS_CACHE.set(key, c);
+  if (POINTS_CACHE.size > 48) POINTS_CACHE.delete(POINTS_CACHE.keys().next().value);
+  return c;
+}
 function fillStyleFor(ctx, f, w, h, cx = 0, cy = 0) {
   if (!f || f.type === 'solid') return !f ? '#000' : f.color === 'transparent' ? 'rgba(0,0,0,0)' : f.color || '#000';
+  if (f.type === 'points') {
+    const c = pointsGradientCanvas(f, w, h), pad = c.__pad;
+    const pat = ctx.createPattern(c, 'no-repeat');
+    const sx = w / (c.__cw - 1), sy = h / (c.__ch - 1);
+    pat.setTransform(new DOMMatrix([sx, 0, 0, sy, cx - w / 2 - pad * sx - sx / 2, cy - h / 2 - pad * sy - sy / 2]));
+    return pat;
+  }
   if (f.type === 'radial') return addGradientStops(ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) / 2), f);
   const a = (f.angle ?? 90) * DEG;
   const vx = Math.sin(a), vy = -Math.cos(a);
@@ -741,7 +809,7 @@ function drawOverlays(ctx) {
 
   // selection
   const Ls = selectedLayers().filter((l) => l.visible);
-  const showHandles = App.tool === 'move' && !App.crop;
+  const showHandles = App.tool === 'move' && !App.crop && !(typeof gpEditing === 'function' && gpEditing());
   if (Ls.length === 1 && App.editingTextId !== Ls[0].id && !App.crop) {
     const L = Ls[0];
     if (!((App.tool === 'direct' || App.tool === 'curve') && L.type === 'vector')) {
@@ -792,6 +860,8 @@ function drawOverlays(ctx) {
   if (App.crop) drawCropOverlay(ctx, accent);
   // vector editing
   if (typeof drawVectorOverlays === 'function') drawVectorOverlays(ctx, accent);
+  // a Points gradient being edited on the shape
+  if (typeof drawGradientPointsOverlay === 'function') drawGradientPointsOverlay(ctx, accent);
 
   // smart guides
   if (App.guides.length) {

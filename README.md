@@ -192,6 +192,12 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.16
+
+- **Points gradients.** Select a shape (or a vector shape), then in **Fill** choose **Points**. Four colored points appear right on the shape. Click anywhere on the shape to add a point, then pick its color in **Point color**; drag points to move them; **Delete** removes the chosen point; **Escape** or a click outside the shape finishes. The box in the panel works the same way (double-click a point there to remove it), and **Smoothness** sets how much the colors blend. **Edit on the design** brings the points back on the shape any time. Points gradients export to PNG, JPG, PDF and SVG.
+- **Letter spacing up to 3,000.** Drag the slider, or click the number next to it, type any amount from -500 to 3,000 and press Enter. Every slider's number is now a box you can type in, and it changes the design as you type.
+- **Easier to grab small and see-through pictures.** A picture with see-through parts (like a logo) can be clicked anywhere in its box, unless a smaller layer is underneath; thin edges count from a few pixels away; tiny layers always have a target about 18 pixels across; and dragging from the middle of a small selected picture moves it instead of resizing it.
+
 ## What's new in v0.15
 
 - **A new logo**: the white pen on bright green. It's the app icon on Mac and Windows (drawn by macOS Tahoe in its own shape, with no gray tile), and it's on the sign-in screen, the home screen, the top bar, the update notice and the download page.

@@ -902,6 +902,12 @@ function exportSVGString(abId = AB().id) {
   const paint = (f, w, h, cx = 0, cy = 0) => {
     if (!f || f.type === 'none') return 'none';
     if (f.type === 'solid') return f.color === 'transparent' ? 'none' : f.color;
+    if (f.type === 'points') {
+      // SVG has no freeform gradient, so the blend goes in as a picture that fills the shape's box
+      const id = 'g' + (++gid), c = pointsGradientCanvas(f, w, h, 480, 0);
+      defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${fmt(cx - w / 2)}" y="${fmt(cy - h / 2)}" width="${fmt(w)}" height="${fmt(h)}"><image href="${c.toDataURL('image/png')}" x="0" y="0" width="${fmt(w)}" height="${fmt(h)}" preserveAspectRatio="none"/></pattern>`);
+      return `url(#${id})`;
+    }
     const id = 'g' + (++gid);
     const sc = gradientStopColors(f);
     const stop = (o, c) => { const m = c.match(/rgba\((\d+),(\d+),(\d+),([\d.]+)\)/); return `<stop offset="${fmt(o)}" stop-color="${m ? rgbToHex(+m[1], +m[2], +m[3]) : c}" stop-opacity="${m ? m[4] : 1}"/>`; };
