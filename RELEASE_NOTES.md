@@ -1,6 +1,5 @@
-- Export for Illustrator: File type › AI (or File › Export for Illustrator…) makes an .ai file with every layer editable
-- Shapes come in as vector paths with their gradients, text as real text (or outlines, if you choose), photos as images and frames as clipping masks
-- Open Illustrator files and PDFs: File › Open… turns each page into an artboard with editable shapes, text and photos
-- Drag an .ai or PDF onto a design to place its artwork as a group
+- Text in .ai exports now stays editable when opened in Illustrator
+- Illustrator files are no longer greyed out in File › Open on a Mac
+- In Finder, right-click an .ai or PDF and choose Open With › Oholio Design (it doesn't become the default app)
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

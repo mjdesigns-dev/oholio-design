@@ -192,6 +192,12 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.18.1
+
+- **Text stays editable in Illustrator.** Text in exported .ai files is now written the way most apps write Western text (one standard code per letter, with an upright position), so Illustrator can tell which letters it is and keeps it as live text instead of turning it into shapes. Letters outside the Western set (like Ő) still come through.
+- **Illustrator files can be picked in File › Open on a Mac.** macOS could grey out .ai files in the Open box when more than one app on the computer claims the .ai type. The Open box now lets you pick any file, and Oholio Design tells you if it can't read one.
+- **Open With.** In Finder, right-click an .ai or PDF file and choose **Open With › Oholio Design**, or drag it onto Oholio Design in the Dock. Oholio Design is offered as an option only; it doesn't take over as the default app for these files.
+
 ## What's new in v0.18
 
 - **Export for Illustrator (.ai).** In **Export**, choose **AI** (or **File › Export for Illustrator…**). Each artboard becomes an Illustrator file the same size (1 pixel = 1 point). Inside, it's a PDF, the same way Inkscape saves .ai files, and Illustrator opens it with everything editable:

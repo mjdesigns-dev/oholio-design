@@ -167,7 +167,7 @@ ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, 
   return { path: target };
 });
 ipcMain.handle('open-file', async (_e, { filters }) => {
-  const res = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
+  const res = await dialog.showOpenDialog(win, { properties: ['openFile'], ...(Array.isArray(filters) && filters.length ? { filters } : {}) });
   if (res.canceled || !res.filePaths.length) return null;
   const p = res.filePaths[0];
   if (PROJECT_EXTS.includes(path.extname(p))) app.addRecentDocument(p);

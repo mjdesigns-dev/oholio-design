@@ -36,6 +36,21 @@ function aiText(s) {
 /* 2D affine matrices as [a b c d e f] */
 const aiMul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
 const aiCM = (m) => `${m.map(aiN).join(' ')} cm`;
+function aiInv(m) {
+  const d = m[0] * m[3] - m[1] * m[2] || 1e-9;
+  return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d];
+}
+/* Unicode → the standard Western PDF encoding (WinAnsi, the same as Windows-1252). Text in it uses one byte per
+   letter that every app reads as that letter, which is what Illustrator needs to keep text editable. */
+const AI_WINANSI = (() => {
+  const m = new Map();
+  for (let c = 0x20; c <= 0x7e; c++) m.set(c, c);
+  for (let c = 0xa0; c <= 0xff; c++) m.set(c, c);
+  const hi = { 0x20ac: 0x80, 0x201a: 0x82, 0x0192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x02c6: 0x88, 0x2030: 0x89, 0x0160: 0x8a, 0x2039: 0x8b, 0x0152: 0x8c, 0x017d: 0x8e,
+    0x2018: 0x91, 0x2019: 0x92, 0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x02dc: 0x98, 0x2122: 0x99, 0x0161: 0x9a, 0x203a: 0x9b, 0x0153: 0x9c, 0x017e: 0x9e, 0x0178: 0x9f };
+  for (const [u, c] of Object.entries(hi)) m.set(+u, c);
+  return m;
+})();
 function aiLayerMatrix(L, ab) {
   const a = (L.rot || 0) * DEG, c = Math.cos(a), s = Math.sin(a), fx = L.flipX ? -1 : 1, fy = L.flipY ? -1 : 1;
   return [c * fx, s * fx, -s * fy, c * fy, L.cx - ab.x, L.cy - ab.y];
@@ -429,17 +444,34 @@ function aiBuildTTF(font, glyphs, psName, uni = new Map()) {
   return out;
 }
 class AIFonts {
-  constructor(P) { this.P = P; this.map = new Map(); this.n = 0; }
+  constructor(P) { this.P = P; this.map = new Map(); this.ansi = new Map(); this.n = 0; }
+  tag() { return String(++this.n).padStart(6, '0').split('').map((d) => String.fromCharCode(65 + +d)).join(''); }
   rec(font) {
     let r = this.map.get(font);
     if (!r) {
-      const tag = String(++this.n).padStart(6, '0').split('').map((d) => String.fromCharCode(65 + +d)).join('');
-      r = { font, tag, glyphs: [font.getGlyph(0)], gids: new Map(), uni: new Map(), ref: this.P.W.reserve() };
+      r = { font, tag: this.tag(), glyphs: [font.getGlyph(0)], gids: new Map(), uni: new Map(), ref: this.P.W.reserve() };
       r.name = this.P.name('Font', 'F', r.ref);
       this.map.set(font, r);
     }
     return r;
   }
+  /* the same font as a plain TrueType font with the standard Western encoding (most text goes this way) */
+  recAnsi(font) {
+    let r = this.ansi.get(font);
+    if (!r) {
+      r = { font, tag: this.tag(), codes: new Map(), ref: this.P.W.reserve() };
+      r.name = this.P.name('Font', 'F', r.ref);
+      this.ansi.set(font, r);
+    }
+    return r;
+  }
+  /* a letter in an ANSI font: its byte, and its width in 1000ths of the size */
+  codeAnsi(r, cp) {
+    const code = AI_WINANSI.get(cp);
+    if (!r.codes.has(code)) r.codes.set(code, { cp, glyph: r.font.glyphForCodePoint(cp) });
+    return code;
+  }
+  widthAnsi(r, code) { const e = r.codes.get(code); return e ? Math.round((e.glyph.advanceWidth || 0) * 1000 / (r.font.unitsPerEm || 1000)) : 0; }
   /* `cps`: the characters this glyph stands for (fontkit caches glyphs by id, so a glyph's own list can be empty
      when it was first looked up without them) */
   gid(r, glyph, cps = glyph.codePoints) {
@@ -451,6 +483,31 @@ class AIFonts {
   width(r, g) { return Math.round((r.glyphs[g].advanceWidth || 0) * 1000 / (r.font.unitsPerEm || 1000)); }
   async finish() {
     const W = this.P.W;
+    for (const r of this.ansi.values()) {
+      const f = r.font, k = 1000 / (f.unitsPerEm || 1000);
+      const ps = String(f.postscriptName || f.fullName || 'Font').replace(/[^A-Za-z0-9-]/g, '') || 'Font';
+      const base = `${r.tag}+${ps}`;
+      const codes = [...r.codes.keys()].sort((a, b) => a - b);
+      // glyph 0 is the empty box; then one glyph per letter used, found through the font's Unicode table
+      const glyphs = [f.getGlyph(0)], uni = new Map();
+      codes.forEach((c, i) => { glyphs.push(r.codes.get(c).glyph); uni.set(i + 1, String.fromCodePoint(r.codes.get(c).cp)); });
+      const data = aiBuildTTF(f, glyphs, ps, uni);
+      const ff = await W.stream(`/Length1 ${data.length}`, data);
+      const bb = f.bbox || { minX: 0, minY: -200, maxX: 1000, maxY: 800 };
+      const flags = 32 | ((f.italicAngle || 0) ? 64 : 0);
+      const desc = W.add(`<< /Type /FontDescriptor /FontName /${base} /FontFamily ${aiText(f.familyName || ps)} /Flags ${flags} /FontBBox [${[bb.minX, bb.minY, bb.maxX, bb.maxY].map((v) => Math.round(v * k)).join(' ')}] /ItalicAngle ${aiN(f.italicAngle || 0)} /Ascent ${Math.round((f.ascent || 800) * k)} /Descent ${Math.round((f.descent || -200) * k)} /CapHeight ${Math.round((f.capHeight || 700) * k)} /StemV 80 /MissingWidth 0 /FontFile2 ${ff} 0 R >>`);
+      const fc = codes[0] ?? 32, lc = codes[codes.length - 1] ?? 32;
+      const widths = [];
+      for (let c = fc; c <= lc; c++) widths.push(this.widthAnsi(r, c));
+      const hex2 = (v) => v.toString(16).padStart(2, '0');
+      const hex4 = (v) => v.toString(16).padStart(4, '0');
+      let cmap = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n';
+      const pairs = codes.map((c) => `<${hex2(c)}> <${hex4(r.codes.get(c).cp)}>`);
+      for (let i = 0; i < pairs.length; i += 100) { const chunk = pairs.slice(i, i + 100); cmap += `${chunk.length} beginbfchar\n${chunk.join('\n')}\nendbfchar\n`; }
+      cmap += 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n';
+      const tu = await W.stream('', cmap);
+      W.set(r.ref, `<< /Type /Font /Subtype /TrueType /BaseFont /${base} /FirstChar ${fc} /LastChar ${lc} /Widths [${widths.join(' ')}] /Encoding /WinAnsiEncoding /FontDescriptor ${desc} 0 R /ToUnicode ${tu} 0 R >>`);
+    }
     for (const r of this.map.values()) {
       const f = r.font, k = 1000 / (f.unitsPerEm || 1000);
       const ps = String(f.postscriptName || f.fullName || 'Font').replace(/[^A-Za-z0-9-]/g, '') || 'Font';
@@ -476,17 +533,44 @@ class AIFonts {
 }
 
 /* ---------- text ---------- */
-/* one string as text on the baseline at (x, y), layer space (y down) */
-function aiTextRun(FX, F, str, size, track, x, y, { skew = 0, mode = 0 } = {}) {
+/* One string as text on the baseline at (x, y) in layer space (y down). `base` maps layer space to the PDF page
+   (y up), so each piece gets a plain upright text matrix, the way most PDF apps write text. */
+function aiTextRun(FX, F, str, size, track, x, y, { skew = 0, mode = 0, base = [1, 0, 0, 1, 0, 0] } = {}) {
   const out = [];
   const chars = Array.from(str);
   const noLig = Math.abs(track) > 0.001;
+  const tm = (px) => aiMul(base, [1, 0, skew, -1, px, y]).map(aiN).join(' ');
+  const ansiOK = (f, ch) => { const cp = ch.codePointAt(0); return AI_WINANSI.has(cp) && f.hasGlyphForCodePoint(cp); };
   let pen = 0, i = 0;
   while (i < chars.length) {
     const f = fontForChar(F, chars[i].codePointAt(0));
+    const ansi = ansiOK(f, chars[i]);
     let j = i + 1;
-    while (j < chars.length && fontForChar(F, chars[j].codePointAt(0)) === f) j++;
+    while (j < chars.length && fontForChar(F, chars[j].codePointAt(0)) === f && ansiOK(f, chars[j]) === ansi) j++;
     const part = chars.slice(i, j);
+    if (ansi) {
+      // plain letters: one byte each, kerning as small nudges between them
+      const run = f.layout(part.join(''), { liga: false, clig: false, dlig: false, calt: false });
+      const r = FX.recAnsi(f);
+      const k = size / f.unitsPerEm;
+      const same = run.glyphs.length === part.length;
+      const items = [];
+      let adv = 0, hex = '';
+      part.forEach((ch, n) => {
+        const code = FX.codeAnsi(r, ch.codePointAt(0));
+        hex += code.toString(16).padStart(2, '0');
+        const w = FX.widthAnsi(r, code) * size / 1000;
+        const want = (same ? run.positions[n].xAdvance * k : w) + track;
+        const nudge = (w + track - want) * 1000 / size;
+        if (Math.abs(nudge) > 0.05 && n < part.length - 1) { items.push(`<${hex}>`, aiN(nudge)); hex = ''; }
+        adv += want;
+      });
+      if (hex) items.push(`<${hex}>`);
+      out.push(`BT /${r.name} ${aiN(size)} Tf ${aiN(track)} Tc ${mode} Tr ${tm(x + pen)} Tm [${items.join(' ')}] TJ ET`);
+      pen += adv;
+      i = j;
+      continue;
+    }
     const run = f.layout(part.join(''), noLig ? { liga: false, clig: false, dlig: false, calt: false } : undefined);
     const r = FX.rec(f);
     const k = size / f.unitsPerEm;
@@ -506,28 +590,30 @@ function aiTextRun(FX, F, str, size, track, x, y, { skew = 0, mode = 0 } = {}) {
       if (Math.abs(nudge) > 0.05 && n < run.glyphs.length - 1) items.push(aiN(nudge));
       adv += want;
     });
-    out.push(`BT /${r.name} ${aiN(size)} Tf ${aiN(track)} Tc ${mode} Tr 1 0 ${aiN(skew)} -1 ${aiN(x + pen)} ${aiN(y)} Tm [${items.join(' ')}] TJ ET`);
+    out.push(`BT /${r.name} ${aiN(size)} Tf ${aiN(track)} Tc ${mode} Tr ${tm(x + pen)} Tm [${items.join(' ')}] TJ ET`);
     pen += adv;
     i = j;
   }
   return out.join('\n');
 }
 /* a straight text layer's letters (layer space), each line (or word, when justified) where the canvas puts it */
-function aiTextOps(FX, L, F, { mode = 0, dx = 0, dy = 0 } = {}) {
+function aiTextOps(FX, L, F, { mode = 0, dx = 0, dy = 0, base } = {}) {
   const lay = textLayout(L);
   const track = trackingPx(L), left = -L.w / 2, skew = F.synthItalic ? FAKE_ITALIC : 0;
   const text = [], shapes = [];
   for (const ln of lay.lines) {
     const y = lineBaseline(L, lay, ln) + dy;
-    for (const g of ln.segs || []) if (g.t) text.push(aiTextRun(FX, F, L.upper ? g.t.toUpperCase() : g.t, L.size, track, left + g.x + dx, y, { skew, mode }));
+    for (const g of ln.segs || []) if (g.t) text.push(aiTextRun(FX, F, L.upper ? g.t.toUpperCase() : g.t, L.size, track, left + g.x + dx, y, { skew, mode, base }));
     const m = ln.marker;
-    if (m && m.kind === 'text') text.push(aiTextRun(FX, F, m.text, L.size, 0, left + m.x + dx, y, { skew, mode }));
+    if (m && m.kind === 'text') text.push(aiTextRun(FX, F, m.text, L.size, 0, left + m.x + dx, y, { skew, mode, base }));
     else if (m) shapes.push(aiPathFromD(bulletPathD(m.shape, left + m.x + dx, y, L.size)));
     for (const [x, yy, w, h] of textDecorations(L, lay, ln)) shapes.push(`${aiN(x + dx)} ${aiN(yy + dy)} ${aiN(w)} ${aiN(h)} re`);
   }
-  return { text: text.join('\n'), shapes: shapes.join('\n') };
+  // the text is written in page space: undo the layer's drawing space around it
+  return { text: text.length ? `q ${aiCM(aiInv(base))}\n${text.join('\n')}\nQ` : '', shapes: shapes.join('\n') };
 }
 async function aiTextLayer(P, FX, L, local) {
+  const base = aiMul([1, 0, 0, -1, 0, P.H], aiLayerMatrix(L, P.ab));
   const asOutlines = P.textMode === 'outlines';
   const e = L.effect || { type: 'none' }, k = L.size / 100;
   const F = await TextOutlines.ready(L);
@@ -557,8 +643,8 @@ async function aiTextLayer(P, FX, L, local) {
     fillT = (c, dx = 0, dy = 0, a = 1) => `q ${a < 1 ? `/${P.gs({ ca: a })} gs ` : ''}1 0 0 1 ${aiN(dx)} ${aiN(dy)} cm ${aiRGB(c)} rg\n${ops}\nf Q`;
     strokeT = (c, w) => `q ${aiRGB(c)} RG ${aiN(Math.max(0.5, w))} w 1 j 1 J\n${ops}\nS Q`;
   } else {
-    fillT = (c, dx = 0, dy = 0, a = 1) => { const t = aiTextOps(FX, L, F, { dx, dy }); return `q ${a < 1 ? `/${P.gs({ ca: a })} gs ` : ''}${aiRGB(c)} rg\n${t.text}${t.shapes ? `\n${t.shapes}\nf` : ''}\nQ`; };
-    strokeT = (c, w) => { const t = aiTextOps(FX, L, F, { mode: 1 }); return `q ${aiRGB(c)} RG ${aiN(Math.max(0.5, w))} w 1 j 1 J\n${t.text}${t.shapes ? `\n${t.shapes}\nS` : ''}\nQ`; };
+    fillT = (c, dx = 0, dy = 0, a = 1) => { const t = aiTextOps(FX, L, F, { dx, dy, base }); return `q ${a < 1 ? `/${P.gs({ ca: a })} gs ` : ''}${aiRGB(c)} rg\n${t.text}${t.shapes ? `\n${t.shapes}\nf` : ''}\nQ`; };
+    strokeT = (c, w) => { const t = aiTextOps(FX, L, F, { mode: 1, base }); return `q ${aiRGB(c)} RG ${aiN(Math.max(0.5, w))} w 1 j 1 J\n${t.text}${t.shapes ? `\n${t.shapes}\nS` : ''}\nQ`; };
   }
   switch (e.type) {
     case 'outline': body.push(strokeT(e.color, e.thickness * k * 2), fillT(L.color)); break;

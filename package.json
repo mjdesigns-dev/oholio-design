@@ -1,7 +1,7 @@
 {
   "name": "oholio-design",
   "productName": "Oholio Design",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "description": "Oholio Design is a desktop design studio: photo editing, layout and vector tools in one place.",
   "main": "main.js",
   "author": "MJ Designs",
@@ -78,6 +78,20 @@
       "files": [
         "!**/node_modules/onnxruntime-node/bin/napi-v3/win32/**",
         "!**/node_modules/onnxruntime-node/bin/napi-v3/darwin/x64/**"
+      ],
+      "fileAssociations": [
+        {
+          "ext": "ai",
+          "name": "Adobe Illustrator file",
+          "role": "Viewer",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "pdf",
+          "name": "PDF document",
+          "role": "Viewer",
+          "rank": "Alternate"
+        }
       ]
     },
     "npmRebuild": false,

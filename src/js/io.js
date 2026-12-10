@@ -18,7 +18,11 @@ function canvasDataURL(c) {
 const IO = {
   async openDialog() {
     if (isNative()) {
-      const f = await window.oholiNative.openFile({ filters: [{ name: 'Images, Illustrator files, PDFs and Oholio Design projects', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ai', 'pdf', PROJECT_EXT, 'ochre', 'json'] }] });
+      // On a Mac every file can be picked: macOS matches a list of extensions to file types and can grey out files
+      // (like .ai when several apps claim it) that it pairs with a different type. Anything unreadable gets a note.
+      const kinds = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ai', 'pdf', PROJECT_EXT, 'ochre', 'json'];
+      const filters = isMac ? [] : [{ name: 'Images, Illustrator files, PDFs and Oholio Design projects', extensions: kinds }, { name: 'All files', extensions: ['*'] }];
+      const f = await window.oholiNative.openFile({ filters });
       if (f) await IO.handleBlob(new Blob([f.data]), f.name, f.path);
       return;
     }
