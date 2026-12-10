@@ -1186,7 +1186,7 @@ function reframe(nw, nh, scaleContent = true) {
 let _exportPick = null;   // the artboards last ticked, kept while the same design is open
 UI.openExport = function (layerOnly = false, format) {
   if (!App.doc) return;
-  const st = { format: 'png', scale: 1, quality: 92, transparent: false, which: 'current', pdfQuality: 'print', pdfMode: 'combined', ...store.get('export', {}) };
+  const st = { format: 'png', scale: 1, quality: 92, transparent: false, which: 'current', pdfQuality: 'print', pdfMode: 'combined', psdText: 'editable', ...store.get('export', {}) };
   if (format) st.format = format;
   const abs = App.doc.artboards;
   const multiAb = abs.length > 1;
@@ -1215,6 +1215,11 @@ UI.openExport = function (layerOnly = false, format) {
   const modeCtl = el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'PDF files')), modeSeg);
   const modeBtns = {};
   for (const v of ['combined', 'separate']) { modeBtns[v] = el('button', { class: 'seg-btn', 'data-v': v, onclick: () => { st.pdfMode = v; update(); } }); modeSeg.append(modeBtns[v]); }
+  // Photoshop: text as type layers you can retype, or as pictures that match exactly
+  const psdSeg = el('div', { class: 'seg' });
+  const psdInfo = el('p', { class: 'help' });
+  const psdCtl = el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'Text in Photoshop')), psdSeg, psdInfo);
+  for (const [v, t] of [['editable', 'Editable text'], ['pictures', 'Text as pictures']]) psdSeg.append(el('button', { class: 'seg-btn', 'data-v': v, onclick: () => { st.psdText = v; update(); } }, t));
 
   // artboard cards: a live preview of each, with a checkbox
   const all = el('input', { type: 'checkbox', 'aria-label': 'Select all artboards' });
@@ -1246,21 +1251,26 @@ UI.openExport = function (layerOnly = false, format) {
   }, 40);
 
   let exportBtn = null;
-  const ext = () => ({ png: 'PNG', jpg: 'JPG', webp: 'WebP', pdf: 'PDF', svg: 'SVG' })[st.format];
+  const ext = () => ({ png: 'PNG', jpg: 'JPG', webp: 'WebP', pdf: 'PDF', svg: 'SVG', psd: 'PSD' })[st.format];
   const update = () => {
-    const pdf = st.format === 'pdf';
-    const layer = lo.checked && !!L && !pdf && st.format !== 'svg';
+    const pdf = st.format === 'pdf', psd = st.format === 'psd';
+    const layer = lo.checked && !!L && !pdf && !psd && st.format !== 'svg';
     const n = chosen.size;
     $$('.seg-btn', fmt).forEach((b) => b.classList.toggle('on', b.dataset.v === st.format));
     $$('.seg-btn', scales).forEach((b) => b.classList.toggle('on', +b.dataset.v === st.scale));
     $$('.seg-btn', pdfSeg).forEach((b) => b.classList.toggle('on', b.dataset.v === st.pdfQuality));
     $$('.seg-btn', modeSeg).forEach((b) => b.classList.toggle('on', b.dataset.v === st.pdfMode));
+    $$('.seg-btn', psdSeg).forEach((b) => b.classList.toggle('on', b.dataset.v === st.psdText));
+    psdCtl.hidden = !psd;
+    psdInfo.textContent = st.psdText === 'editable'
+      ? 'Text comes in as Photoshop type layers you can retype. Install the same fonts on your computer to edit them; curved or warped text comes in as pictures.'
+      : 'Text comes in as pictures that match your design exactly, with its shadows and outlines still editable.';
     modeBtns.combined.textContent = `One PDF · ${n} page${n === 1 ? '' : 's'}`;
     modeBtns.separate.textContent = `${n} separate PDF${n === 1 ? '' : 's'}`;
-    qRow.hidden = st.format === 'png' || st.format === 'svg' || pdf;
-    trRow.hidden = st.format === 'jpg' || st.format === 'svg' || pdf;
+    qRow.hidden = st.format === 'png' || st.format === 'svg' || pdf || psd;
+    trRow.hidden = st.format === 'jpg' || st.format === 'svg' || pdf || psd;
     scaleCtl.hidden = st.format === 'svg' || pdf;
-    loRow.hidden = st.format === 'svg' || pdf;
+    loRow.hidden = st.format === 'svg' || pdf || psd;
     pdfCtl.hidden = !pdf;
     modeCtl.hidden = !pdf || n < 2;
     abCtl.hidden = layer;
@@ -1283,22 +1293,22 @@ UI.openExport = function (layerOnly = false, format) {
         : n > 1 ? `Export ${n} ${ext()}s` : `Export ${ext()}`;
     }
   };
-  for (const [v, t] of [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WebP'], ['pdf', 'PDF'], ['svg', 'SVG']]) fmt.append(el('button', { class: 'seg-btn', 'data-v': v, onclick: () => { st.format = v; update(); } }, t));
+  for (const [v, t] of [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WebP'], ['pdf', 'PDF'], ['svg', 'SVG'], ['psd', 'PSD']]) fmt.append(el('button', { class: 'seg-btn', 'data-v': v, title: v === 'psd' ? 'Photoshop file with layers' : undefined, onclick: () => { st.format = v; update(); } }, t));
   for (const s of [0.5, 1, 2, 3]) scales.append(el('button', { class: 'seg-btn', 'data-v': s, onclick: () => { st.scale = s; update(); } }, s + '×'));
   q.addEventListener('input', () => { st.quality = +q.value; update(); });
   tr.addEventListener('change', () => { st.transparent = tr.checked; });
   lo.addEventListener('change', update);
-  body.append(el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'File type')), fmt), abCtl, modeCtl, pdfCtl, scaleCtl, qRow, trRow, loRow, preview);
+  body.append(el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'File type')), fmt), abCtl, modeCtl, pdfCtl, psdCtl, scaleCtl, qRow, trRow, loRow, preview);
   const wrap = openModal({
     title: 'Export', body, wide: true, cls: 'modal-export',
     actions: [{ label: 'Cancel' }, { label: 'Export', primary: true, onClick: async () => {
-      const layer = lo.checked && !!L && st.format !== 'svg' && st.format !== 'pdf';
+      const layer = lo.checked && !!L && st.format !== 'svg' && st.format !== 'pdf' && st.format !== 'psd';
       if (!layer && !chosen.size) return false;
       const ids = abs.filter((a) => chosen.has(a.id)).map((a) => a.id);   // in artboard order
       store.set('export', { ...st, which: ids.length === abs.length && multiAb ? 'all' : 'current' });
       _exportPick = { doc: App.doc, ids };
-      const files = await IO.exportImage({ format: st.format, scale: st.scale, quality: st.quality / 100, transparent: st.transparent, layerOnly: layer, ids, pdfQuality: st.pdfQuality, pdfMode: st.pdfMode });
-      if (!isNative() && files?.length === 1 && st.format !== 'pdf') {
+      const files = await IO.exportImage({ format: st.format, scale: st.scale, quality: st.quality / 100, transparent: st.transparent, layerOnly: layer, ids, pdfQuality: st.pdfQuality, pdfMode: st.pdfMode, psdText: st.psdText });
+      if (!isNative() && files?.length === 1 && st.format !== 'pdf' && st.format !== 'psd') {
         const url = URL.createObjectURL(files[0].blob);
         preview.replaceChildren(el('img', { src: url, alt: 'Exported image' }), el('p', { class: 'help' }, 'If the download didn’t start, right-click the image to copy or save it.'));
         return false;

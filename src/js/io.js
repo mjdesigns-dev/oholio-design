@@ -228,10 +228,34 @@ const IO = {
     return IO.saveFiles(files, 'PDFs');
   },
 
-  async exportImage({ format = 'png', scale = 1, quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality = 'print', pdfMode = 'combined' }) {
+  /* Photoshop: one PSD per artboard, with layers (see psd.js) */
+  async exportPSD({ ids, which = 'current', scale = 1, textMode = 'editable' }) {
+    if (App.editingTextId) commitTextEdit();
+    if (App.crop) applyCrop();
+    const abs = IO.exportArtboards(ids, which);
+    if (!abs.length) return null;
+    const names = IO.exportNames(abs, 'psd');
+    const files = [], notes = new Set();
+    busy(true, 'Making a Photoshop file…'); await nextFrame();
+    try {
+      for (let i = 0; i < abs.length; i++) {
+        if (abs.length > 1) { busy(true, `Making Photoshop file ${i + 1} of ${abs.length}…`); await nextFrame(); }
+        const r = await buildPSD(abs[i], { scale, textMode });
+        r.notes.forEach((n) => notes.add(n));
+        files.push({ blob: r.blob, name: names[i] });
+      }
+    } catch (err) { console.error(err); toast('Couldn’t make the Photoshop file: ' + (err?.message || err), 'error', 7000); return null; }
+    finally { busy(false); }
+    const saved = await IO.saveFiles(files, 'Photoshop files');
+    if (saved && notes.size) toast(`In Photoshop, ${[...notes].join(', ')} are part of the layer’s pixels; everything else stays editable.`, 'info', 7000);
+    return saved;
+  },
+
+  async exportImage({ format = 'png', scale = 1, quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality = 'print', pdfMode = 'combined', psdText = 'editable' }) {
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
     if (format === 'pdf') return IO.exportPDF({ ids, which, quality: pdfQuality, mode: pdfMode });
+    if (format === 'psd') return IO.exportPSD({ ids, which, scale, textMode: psdText });
     const abs = layerOnly ? [AB()] : IO.exportArtboards(ids, which);
     if (!abs.length) return null;
     const names = layerOnly ? [safeName(App.doc.name) + '-layer.' + format] : IO.exportNames(abs, format);

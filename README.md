@@ -192,6 +192,14 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.17
+
+- **Export to Photoshop (PSD).** In **Export**, choose **PSD**. Each artboard becomes a Photoshop file the same size, with one Photoshop layer for each layer in your design, in the same order, and groups as folders. Opacity, blend modes and hidden layers carry over, and the artboard color is its own layer.
+  - **Shapes and vector shapes** become Photoshop **shape layers**: the path, fill (solid, linear or radial gradient) and border can all be changed in Photoshop.
+  - **Text** becomes Photoshop **type layers** with the same font, size, color, letter spacing, line height, alignment, all caps and list markers. To retype it in Photoshop, the font has to be installed on your computer (most are free from Google Fonts). Choose **Text as pictures** for text that matches your design exactly but can't be retyped.
+  - **Effects become Photoshop layer styles you can tweak**: drop shadows and glows on photos and shapes; text Shadow and Lift (Drop Shadow), Outline (Stroke), Hollow and Splice (Stroke with Fill at 0%, plus a Drop Shadow), Echo and Glitch (two Drop Shadows), Neon (Outer Glow); photo frame borders (Stroke, inside). Text **Background** becomes its own rounded-rectangle shape layer under the text.
+  - Things Photoshop has no match for are drawn into that layer's pixels, so they look the same: photo filters and adjustments, fades, erased areas, crops, Points gradients, and curved, warped or path text.
+
 ## What's new in v0.16
 
 - **Points gradients.** Select a shape (or a vector shape), then in **Fill** choose **Points**. Four colored points appear right on the shape. Click anywhere on the shape to add a point, then pick its color in **Point color**; drag points to move them; **Delete** removes the chosen point; **Escape** or a click outside the shape finishes. The box in the panel works the same way (double-click a point there to remove it), and **Smoothness** sets how much the colors blend. **Edit on the design** brings the points back on the shape any time. Points gradients export to PNG, JPG, PDF and SVG.
@@ -439,7 +447,7 @@ The editor is plain JavaScript with no build step: edit a file in `src/`, then c
 
 - **AI Cutout** uses `@imgly/background-removal-node` (AGPL-3.0). Fine for your own and in-house use. Before selling Oholio Design or giving it to others, buy IMG.LY's commercial license or swap in a permissively licensed model such as BiRefNet (MIT). The swap only touches the `remove-bg` handler in `main.js`.
 - **Image Trace** uses imagetracer.js (public domain). **Pathfinder** uses paper.js (MIT).
-- **Letter outlines** (warps, Create outlines) use fontkit (MIT), bundled for the browser in `src/vendor/fontkit.min.js`. **QR codes** use qrcode-generator (MIT). Licenses are next to each file in `src/vendor`.
+- **Letter outlines** (warps, Create outlines) use fontkit (MIT), bundled for the browser in `src/vendor/fontkit.min.js`. **QR codes** use qrcode-generator (MIT). **Photoshop export** uses ag-psd (MIT), in `src/vendor/ag-psd.js` (to update it: `npm install ag-psd@<version> --save-dev`, then copy `node_modules/ag-psd/dist/bundle.js` there). Licenses are next to each file in `src/vendor`.
 - **Icons** come from Iconify's public API, limited to sets licensed MIT, Apache 2.0 or ISC (no credit required, commercial use allowed).
 - **AI Image** talks to OpenAI with your own API key; pictures are yours to use under OpenAI's terms. Your description and reference images go to OpenAI only when you press Generate.
 - Bundled fonts are SIL Open Font License, packaged from Fontsource. Satoshi is downloaded from Fontshare under the ITF Free Font License and isn't redistributed in this project.
