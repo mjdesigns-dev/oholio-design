@@ -1,3 +1,0 @@
-qrcode.js is qrcode-generator 2.0.4 by Kazuhiko Arase (https://github.com/kazuhikoarase/qrcode-generator).
-Licensed under the MIT license (the copyright notice is at the top of qrcode.js).
-The word "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.

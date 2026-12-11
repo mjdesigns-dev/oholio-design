@@ -1,0 +1,16 @@
+name: Mac check
+on:
+  push:
+    branches: [mac-check]
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [macos-26-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node mac-check.cjs
