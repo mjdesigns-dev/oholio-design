@@ -192,6 +192,10 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.19.1
+
+- **Nothing from an Illustrator file or PDF comes in as a frame any more.** A photo inside a clipping mask comes in as a plain photo: trimmed to what showed, and when the mask was a shape (a circle, a heart, a rounded corner) that shape becomes the photo's cutout, so it looks the same but won't catch other photos you drag over it. **Photo › Reset cutout** shows the whole photo again. Gradients that can't be rebuilt come in as plain pictures, and inside borders come in as the shape's own border. Designs you opened with an earlier version keep their frames; open the .ai again to get the new version.
+
 ## What's new in v0.19.0
 
 - **Illustrator effects come in as effects you can change.** Oholio Design now reads Illustrator's own data inside an .ai file, not just the picture of it. A shape with **Grain** comes in as the shape with Oholio's Film grain on it (Shape › Effects), so you can lower it, raise it or remove it. **Drop shadows** on photos and on text come in as Oholio shadows, **Feather** on ellipses comes in as soft edges, and **Outer Glow**, **Gaussian Blur** and **Round Corners** carry over too. Effects Oholio can't redo yet (like Grain on a placed photo, or effects on a drawn path) stay as they looked, and the message after opening says which.

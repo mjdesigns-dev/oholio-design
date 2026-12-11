@@ -4,7 +4,8 @@
    drawing instructions for each page and rebuilds them as Oholio layers:
      · each page → an artboard the same size (1 pt = 1 px)
      · paths → vector layers (one per object or group), with their fills, strokes and gradients
-     · pictures → photo layers, placed and turned like the original; clipping masks → frames
+     · pictures → photo layers, placed and turned like the original; clipping masks → trimmed photos with cutouts
+       (never frames)
      · text → editable text layers, joined into lines and paragraphs, in the closest font this computer has
      · the PDF's layers (Illustrator layers) → named groups
    What has no Oholio equivalent comes in as close as possible: gradients with many colors and pattern fills
@@ -85,6 +86,43 @@ function pdfBounds(subs) {
 }
 const pdfRectSub = (x, y, w, h) => [{ closed: true, nodes: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([X, Y]) => ({ x: X, y: Y, ix: X, iy: Y, ox: X, oy: Y })) }];
 /* an axis-aligned rectangle? (its bounds then say everything about it) */
+/* A photo cut by a clipping path (`subs` in design units): trimmed to the part the clip shows — kept to whole pixels
+   of a copy of just that part, with a fractional crop so the edges land exactly — and, when the clip isn't a plain
+   rectangle in the photo's own frame, given the clip as its cutout. False when the clip shows none of it. */
+function pdfClipPhoto(L, subs, rule) {
+  const src = L.src, sw = src.width, sh = src.height;
+  const px = JSON.parse(JSON.stringify(subs));
+  mapNodes(px, (x, y) => { const p = docToLocal(L, x, y); return [(p.x / L.w + 0.5) * sw, (p.y / L.h + 0.5) * sh]; });
+  const B = pdfBounds(px);
+  if (!B) return true;
+  const fx0 = Math.max(0, B.x), fy0 = Math.max(0, B.y), fx1 = Math.min(sw, B.x + B.w), fy1 = Math.min(sh, B.y + B.h);
+  if (fx1 - fx0 < 0.5 || fy1 - fy0 < 0.5) return false;
+  const ix0 = Math.floor(fx0), iy0 = Math.floor(fy0), ix1 = Math.ceil(fx1), iy1 = Math.ceil(fy1);
+  let canvas = src, ox = 0, oy = 0;
+  if ((ix1 - ix0) * (iy1 - iy0) < sw * sh * 0.98) {
+    canvas = newCanvas(ix1 - ix0, iy1 - iy0);
+    canvas.getContext('2d').drawImage(src, ix0, iy0, ix1 - ix0, iy1 - iy0, 0, 0, ix1 - ix0, iy1 - iy0);
+    canvas.__hasAlpha = src.__hasAlpha;
+    ox = ix0; oy = iy0;
+  }
+  // the layer moves to the part that shows (in its own turned frame)
+  const lx0 = (fx0 / sw - 0.5) * L.w, lx1 = (fx1 / sw - 0.5) * L.w, ly0 = (fy0 / sh - 0.5) * L.h, ly1 = (fy1 / sh - 0.5) * L.h;
+  const c = localToDoc(L, (lx0 + lx1) / 2, (ly0 + ly1) / 2);
+  L.w = lx1 - lx0; L.h = ly1 - ly0; L.cx = c.x; L.cy = c.y;
+  L.src = canvas;
+  const cw = canvas.width, ch = canvas.height;
+  const crop = { x: fx0 - ox, y: fy0 - oy, w: fx1 - fx0, h: fy1 - fy0 };
+  L.crop = Math.abs(crop.x) < 0.01 && Math.abs(crop.y) < 0.01 && Math.abs(crop.w - cw) < 0.01 && Math.abs(crop.h - ch) < 0.01 ? null : crop;
+  if (!pdfIsRect(px)) {
+    const m = newCanvas(cw, ch), mx = m.getContext('2d');
+    mx.translate(-ox, -oy);
+    mx.fillStyle = '#000';
+    mx.fill(new Path2D(subToD(px)), rule === 'evenodd' ? 'evenodd' : 'nonzero');
+    L.mask = m;
+    canvas.__hasAlpha = true;
+  }
+  return true;
+}
 function pdfIsRect(subs) {
   if (subs.length !== 1) return false;
   const n = subs[0].nodes;
@@ -947,26 +985,13 @@ async function pdfBuildLayers(res, ab, notes, { own = false } = {}) {
     const box = layerAABB({ ...L, cx: L.cx - ab.x, cy: L.cy - ab.y });
     const cut = clips.filter((c) => !pdfClipKeeps(c, box, page));
     if (cut.length) {
-      // a clipping mask → the photo's frame (cropped to it when the photo isn't turned, like Clip does)
-      let shape = cut.length === 1 ? { subs: cut[0].subs, rule: cut[0].rule } : pdfIntersect(cut[0].subs, cut[0].rule, cut.slice(1));
+      // a clipping mask: the photo comes in as a plain photo (never a frame), trimmed to the clip's box, and a clip
+      // that isn't a plain rectangle becomes the photo's cutout (Photo › Reset cutout shows all of it again)
+      const shape = cut.length === 1 ? { subs: cut[0].subs, rule: cut[0].rule } : pdfIntersect(cut[0].subs, cut[0].rule, cut.slice(1));
       if (shape && shape.subs.length) {
         const subs = JSON.parse(JSON.stringify(shape.subs));
         mapNodes(subs, (x, y) => T(x, y));
-        const B = pdfBounds(subs);
-        if (B && !L.rot && !L.flipX && !L.flipY && B.w > 0.5 && B.h > 0.5) {
-          const x0 = L.cx - L.w / 2, y0 = L.cy - L.h / 2;
-          const bx0 = Math.max(B.x, x0), by0 = Math.max(B.y, y0), bx1 = Math.min(B.x + B.w, x0 + L.w), by1 = Math.min(B.y + B.h, y0 + L.h);
-          if (bx1 - bx0 > 0.5 && by1 - by0 > 0.5) {
-            const sx = canvas.width / L.w, sy = canvas.height / L.h;
-            L.crop = { x: (bx0 - x0) * sx, y: (by0 - y0) * sy, w: (bx1 - bx0) * sx, h: (by1 - by0) * sy };
-            L.w = bx1 - bx0; L.h = by1 - by0; L.cx = bx0 + L.w / 2; L.cy = by0 + L.h / 2;
-          }
-        }
-        const rectish = cut.length === 1 && pdfIsRect(cut[0].subs);
-        if (!rectish) {
-          mapNodes(subs, (x, y) => { const p = docToLocal(L, x, y); return [p.x / L.w + 0.5, p.y / L.h + 0.5]; });
-          L.frame = 'path'; L.framePath = { d: subToD(subs), rule: shape.rule || 'nonzero' };
-        }
+        if (!pdfClipPhoto(L, subs, shape.rule || 'nonzero')) return null;
       }
     }
     return L;
@@ -1025,28 +1050,18 @@ async function pdfBuildLayers(res, ab, notes, { own = false } = {}) {
     natApplyEffects(L, N);
     return L;
   };
-  const sameSubs = (a, b) => a.length === b.length && a.every((s, i) => s.nodes.length === b[i].nodes.length && s.nodes.every((n, k) => Math.abs(n.x - b[i].nodes[k].x) < 0.01 && Math.abs(n.y - b[i].nodes[k].y) < 0.01));
-  let framed = null;   // the last photo given a frame, and the clip shape that made it
   for (const it of items) {
-    if (it.kind === 'text') { flush(); framed = null; if (it.str) textRuns.push(it); continue; }
+    if (it.kind === 'text') { flush(); if (it.str) textRuns.push(it); continue; }
     await flushText();
     if (it.kind === 'image') {
       if (it.nat?.drop) continue;   // a picture Illustrator drew for an effect that comes in as an Oholio effect
       flush();
-      if (it.nat?.kind === 'replace') { const R = natReplaceLayer(it); if (R) { out.push(R); framed = null; continue; } }
+      if (it.nat?.kind === 'replace') { const R = natReplaceLayer(it); if (R) { out.push(R); continue; } }
       const L = imageLayer(it.canvas, it.M, 'Image', it.alpha, it.blend, it.clips, it.oc);
       if (L && it.nat?.kind === 'photo') natApplyEffects(L, it.nat);
       if (L) out.push(L);
-      framed = L && L.frame && it.clips.length ? { L, clip: it.clips[it.clips.length - 1] } : null;
       continue;
     }
-    if (framed && !it.fill && it.stroke && sameSubs(it.subs, framed.clip.subs) && it.clips.some((c) => sameSubs(c.subs, framed.clip.subs))) {
-      // a stroke cut by its own shape is the inner half of the stroke: the photo's frame border
-      framed.L.frameBorder = { width: Math.round(it.lw / 2 * 100) / 100, color: it.stroke };
-      framed = null;
-      continue;
-    }
-    framed = null;
     if (it.smask && !smaskGrad(it) && !it.nat) notes.add('opacity masks');
     // a path: cut by its clipping masks where they matter
     const box = pdfBounds(it.subs);
@@ -1057,7 +1072,19 @@ async function pdfBuildLayers(res, ab, notes, { own = false } = {}) {
       const r = pdfIntersect(subs, rule, cut);
       if (r) { subs = r.subs; rule = r.rule; } else notes.add('some clipping masks');
       if (!subs.length) continue;
-    } else if (cut.length) notes.add('clipping on outlines');
+    } else if (cut.length) {
+      // an outline cut by its own shape is the inside half of it (how inside borders are saved): a shape with a
+      // border half as wide, drawn half a border in
+      const same = (a, b) => a.length === b.length && a.every((q, i) => q.nodes.length === b[i].nodes.length && q.nodes.every((n, k) => Math.abs(n.x - b[i].nodes[k].x) < 0.01 && Math.abs(n.y - b[i].nodes[k].y) < 0.01));
+      const inner = !it.fill && it.stroke && cut.length === 1 && same(it.subs, cut[0].subs) ? pdfShapeOf(it.subs) : null;
+      if (inner && inner.w > it.lw && inner.h > it.lw) {
+        flush();
+        const k = it.lw / 2;
+        const L = shapeLayer({ ...inner, w: inner.w - k, h: inner.h - k, radius: Math.max(0, inner.radius - k / 2) }, { ...it, lw: k });
+        if (L) { out.push(L); continue; }
+      }
+      notes.add('clipping on outlines');
+    }
     const fb = pdfBounds(subs) || box;
     const shp = (alone.has(it) || it.nat) && !it.dash && (it.fill || it.stroke) ? pdfShapeOf(subs) : null;
     if (shp) {
@@ -1081,14 +1108,15 @@ async function pdfBuildLayers(res, ab, notes, { own = false } = {}) {
         const k = clamp(1200 / Math.max(fb.w, fb.h, 1), 1, 4);
         const c = pdfGradCanvas(G, fb, k);
         const M = [fb.w, 0, 0, -fb.h, fb.x, fb.y + fb.h];
+        // cut to the shape's outline (a plain picture, not a frame)
+        const local = JSON.parse(JSON.stringify(subs));
+        mapNodes(local, (x, y) => [(x - fb.x) / fb.w * c.width, (y - fb.y) / fb.h * c.height]);
+        const cx2 = c.getContext('2d');
+        cx2.globalCompositeOperation = 'destination-in';
+        cx2.fill(new Path2D(subToD(local)), rule === 'evenodd' ? 'evenodd' : 'nonzero');
+        cx2.globalCompositeOperation = 'source-over';
         const L = imageLayer(c, M, 'Gradient', it.alpha, it.blend, [], it.oc);
-        if (L) {
-          const local = JSON.parse(JSON.stringify(subs));
-          mapNodes(local, (x, y) => [(x - fb.x) / fb.w, (y - fb.y) / fb.h]);
-          L.frame = 'path'; L.framePath = { d: subToD(local), rule };
-          out.push(L);
-          notes.add('some gradients (as pictures inside their shapes)');
-        }
+        if (L) { out.push(L); notes.add('some gradients (as pictures)'); }
         if (it.stroke) { acc = { obj: it.obj + '|s', alpha: it.alpha, blend: it.blend, oc: it.oc, paths: [] }; acc.paths.push(makePath(JSON.parse(JSON.stringify(subs)), { stroke: it.stroke, strokeWidth: it.lw, cap: it.cap, join: it.join, dash: it.dash, rule })); flush(); }
         continue;
       } else fill = solid(pdfGradAverage(G, fb));
