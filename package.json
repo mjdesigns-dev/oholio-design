@@ -1,7 +1,7 @@
 {
   "name": "oholio-design",
   "productName": "Oholio Design",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Oholio Design is a desktop design studio: photo editing, layout and vector tools in one place.",
   "main": "main.js",
   "author": "MJ Designs",
@@ -49,8 +49,20 @@
     ],
     "fileAssociations": [
       {
+        "ext": "od",
+        "name": "Oholio Design",
+        "role": "Editor",
+        "icon": "build/icon.png"
+      },
+      {
         "ext": "oholi",
-        "name": "Oholio Design Project",
+        "name": "Oholio Design (earlier version)",
+        "role": "Editor",
+        "icon": "build/icon.png"
+      },
+      {
+        "ext": "ochre",
+        "name": "Oholio Design (earlier version)",
         "role": "Editor",
         "icon": "build/icon.png"
       }
@@ -94,7 +106,24 @@
           "role": "Viewer",
           "rank": "Alternate"
         }
-      ]
+      ],
+      "extendInfo": {
+        "UTExportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "media.mjdesigns.oholiodesign.design",
+            "UTTypeDescription": "Oholio Design",
+            "UTTypeConformsTo": [
+              "public.data",
+              "public.content"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "od"
+              ]
+            }
+          }
+        ]
+      }
     },
     "npmRebuild": false,
     "publish": [

@@ -42,25 +42,65 @@ function iconPng(nativeImage, buf) {
   return nativeImage.createFromBitmap(out, { width: SIZE, height: SIZE }).toPNG();
 }
 
-/* set the icons: pairs of [icon PNG path, file path]. Resolves to the file paths that took their icon. */
+/* Set the icons and take a bookmark of each file: pairs of [icon PNG path, or '' for a bookmark only, file path].
+   A bookmark is macOS's way of finding a file again after it's been moved or renamed (the way Recent items in
+   Finder still open after you move them), so a design keeps track of its file when it's moved in Finder.
+   Resolves to [{ file, icon: took its icon, bm: the bookmark (base64) or '' }]. */
 const SCRIPT = `function run(argv) {
   ObjC.import('AppKit');
-  var ws = $.NSWorkspace.sharedWorkspace, done = [];
+  var ws = $.NSWorkspace.sharedWorkspace, out = [];
   for (var i = 0; i + 1 < argv.length; i += 2) {
-    var img = $.NSImage.alloc.initWithContentsOfFile(argv[i]);
-    if (img && ws.setIconForFileOptions(img, argv[i + 1], 0)) done.push(argv[i + 1]);
+    var icon = argv[i], file = argv[i + 1], set = 0, bm = '';
+    if (icon) { var img = $.NSImage.alloc.initWithContentsOfFile(icon); if (img && !img.isNil() && ws.setIconForFileOptions(img, file, 0)) set = 1; }
+    try {
+      var d = $.NSURL.fileURLWithPath(file).bookmarkDataWithOptionsIncludingResourceValuesForKeysRelativeToURLError(0, $(), $(), null);
+      if (d && !d.isNil()) bm = d.base64EncodedStringWithOptions(0).js;
+    } catch (e) { bm = ''; }
+    out.push(set + '\\t' + bm + '\\t' + file);
   }
-  return done.join('\\n');
+  return out.join('\\n');
 }`;
-function setIcons(pairs) {
-  if (process.platform !== 'darwin' || !pairs.length) return Promise.resolve([]);
-  return new Promise((res) => execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', SCRIPT, ...pairs.flat()], { timeout: 60000, maxBuffer: 1 << 22 }, (err, out) => {
-    if (err) { console.warn('Couldn’t set design icons', err.message); res([]); return; }
-    res(String(out).split('\n').map((s) => s.trim()).filter(Boolean));
-  }));
+const osa = (script, args, timeout = 60000) => new Promise((res) => execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, ...args], { timeout, maxBuffer: 1 << 24 }, (err, out) => res(err ? null : String(out))));
+async function setIcons(pairs) {
+  if (process.platform !== 'darwin' || !pairs.length) return [];
+  const out = await osa(SCRIPT, pairs.flat());
+  if (out == null) { console.warn('Couldn’t set design icons'); return []; }
+  return out.split('\n').filter(Boolean).map((line) => {
+    const a = line.indexOf('\t'), b = line.indexOf('\t', a + 1);
+    return { icon: line.slice(0, a) === '1', bm: line.slice(a + 1, b), file: line.slice(b + 1) };
+  });
+}
+/* where bookmarked files are now: a path for each, '' when the file is gone, or null when it couldn't be asked */
+const RESOLVE = `function run(argv) {
+  ObjC.import('Foundation');
+  var out = [];
+  for (var i = 0; i < argv.length; i++) {
+    var p = '';
+    try {
+      var d = $.NSData.alloc.initWithBase64EncodedStringOptions(argv[i], 0);
+      if (d && !d.isNil()) {
+        var u = $.NSURL.URLByResolvingBookmarkDataOptionsRelativeToURLBookmarkDataIsStaleError(d, 768, $(), Ref(), null);
+        if (u && !u.isNil()) p = u.path.js;
+      }
+    } catch (e) { p = ''; }
+    out.push(p);
+  }
+  return out.join('\\n');
+}`;
+async function resolveBookmarks(list) {
+  const result = list.map(() => null);
+  if (process.platform !== 'darwin' || !list.length) return result;
+  for (let i = 0; i < list.length; i += 100) {
+    const part = list.slice(i, i + 100);
+    const out = await osa(RESOLVE, part, 30000);
+    if (out == null) continue;
+    const lines = out.replace(/\n$/, '').split('\n');
+    part.forEach((_, k) => { result[i + k] = (lines[k] || '').trim(); });
+  }
+  return result;
 }
 
-/* a queue that waits for saves to settle, then sets icons in batches */
+/* a queue that waits for saves to settle, then sets icons (and takes bookmarks) in batches */
 function iconQueue({ nativeImage, tempDir, thumbFor, onDone }) {
   const jobs = new Map();
   let timer = 0, running = false;
@@ -76,16 +116,17 @@ function iconQueue({ nativeImage, tempDir, thumbFor, onDone }) {
       for (const j of batch) {
         try {
           await fs.access(j.file);
-          const buf = j.thumb || (await thumbFor(j));
-          const png = buf && iconPng(nativeImage, buf);
-          if (!png) continue;
-          const f = path.join(dir, `${pairs.length}.png`);
-          await fs.writeFile(f, png);
+          let f = '';
+          if (j.icon !== false) {
+            const buf = j.thumb || (await thumbFor(j));
+            const png = buf && iconPng(nativeImage, buf);
+            if (png) { f = path.join(dir, `${pairs.length}.png`); await fs.writeFile(f, png); }
+          }
           pairs.push([f, j.file]); used.push(j);
         } catch (_) { /* gone or unreadable: skip */ }
       }
-      const ok = new Set(await setIcons(pairs));
-      onDone?.(used.filter((j) => ok.has(j.file)));
+      const got = new Map((await setIcons(pairs)).map((r) => [r.file, r]));
+      onDone?.(used.filter((j) => got.has(j.file)).map((j) => ({ ...j, iconSet: got.get(j.file).icon, bm: got.get(j.file).bm })));
     } catch (err) { console.warn('Design icons', err); }
     finally {
       if (dir) fs.rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -94,14 +135,16 @@ function iconQueue({ nativeImage, tempDir, thumbFor, onDone }) {
     }
   };
   return {
-    /* file: the design's path; thumb: its thumbnail bytes (or null to look it up); id/stamp: for remembering it */
-    add(job, wait = 2500) {
+    /* file: the design's path; thumb: its thumbnail bytes (or null to look it up); id/stamp: for remembering it;
+       icon: false to take a bookmark only */
+    add(job, wait = 1000) {
       if (process.platform !== 'darwin' || !job?.file) return;
-      jobs.set(job.file, job);
+      const was = jobs.get(job.file);
+      jobs.set(job.file, was && was.icon !== false && job.icon === false ? { ...job, icon: true, thumb: was.thumb, stamp: was.stamp } : job);
       clearTimeout(timer);
       timer = setTimeout(run, wait);
     },
   };
 }
 
-module.exports = { iconPng, setIcons, iconQueue };
+module.exports = { iconPng, setIcons, resolveBookmarks, iconQueue };

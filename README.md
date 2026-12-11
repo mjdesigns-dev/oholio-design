@@ -30,7 +30,7 @@ The app isn't signed with an Apple Developer ID, so it can't use macOS's own upd
 
 Designs, templates and uploads live together in one folder, **iCloud Drive › Oholio Designs** once it has moved there:
 
-- `Oholio Designs/*.oholi`: your designs, one file each.
+- `Oholio Designs/*.od`: your designs, one file each (unless you saved one in a folder of your own: it's listed with the rest).
 - `Oholio Designs/Uploads/`: every picture you've uploaded, as ordinary image files.
 - `Oholio Designs/App Data/`: the library list (names, folders, dates), thumbnails, templates and the uploads list. Leave this folder as it is.
 
@@ -60,12 +60,12 @@ Each person who uses Oholio Design on this Mac signs in with a **username and pa
 
 ## Your designs (saved automatically)
 
-Oholio Design saves as you work, like Canva. Every design is a `.oholi` file in your profile's designs folder (see *Where your designs are kept*), and the home screen lists them:
+Oholio Design saves as you work, like Canva. Every design is a `.od` file, in your profile's designs folder (see *Where your designs are kept*) or a folder you picked for it, and the home screen lists them all. Move or rename a design's file in Finder and the list follows it; rename a design in the app and its file is renamed too.
 
 - **Your designs** on Home shows your most recent designs, with **Load more** at the bottom for the next ones; **Projects** shows everything, with search and sorting.
 - **Folders** live in Projects. Drag a design onto a folder, or use ⋯ › Move to. Folders only organize the list; the files stay in the designs folder.
 - Rename, duplicate, save as a template, show in Finder or delete (deleting moves the file to the Trash).
-- ⌘S saves right away. File › Save a copy as file… writes a separate `.oholi` anywhere you like.
+- ⌘S saves right away. File › Save a copy as file… writes a separate `.od` anywhere you like.
 - Closing the window or quitting saves any last changes first.
 - **Pick several at once**: hover a design and tick the box in its corner (Shift-click ticks a whole run; clicking a card while picking ticks it too). A bar at the bottom then lets you **Move to folder** (an existing one or a **New folder…**) or **Delete** them together. Esc clears the picks. Dragging one of the picked designs onto a folder moves them all.
 
@@ -191,6 +191,14 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Every font installed on your Mac** shows up in the font menu under "On this computer", searchable and previewed in its own face.
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
+
+## What's new in v0.21.0
+
+- **Design files end in .od now.** New designs are saved as .od files. The first time this version opens, your design files from before (.oholi) are renamed to .od: the ones in Your designs, your templates, and other .oholi files in your folders. It's a rename only, so nothing inside them changes. Older .oholi files still open, and become .od when you open them.
+- **Move or rename a design in Finder, and Oholio Design keeps up.** Each design keeps track of its file the way Finder's Recent items do. Move it to another folder, rename it, or rename the folder it's in, and Your designs follows it: the design takes the file's new name and opens from where it is now, with no Find File needed. This works while the design is open too: its name updates in the editor and your changes keep saving to the moved file. Your designs updates when you switch back to the app.
+- **Renaming in the app renames the file in Finder.** The name box at the top of the editor now renames the file too (before, only Rename on the dashboard did), for every design, wherever it's saved. If another file in that folder already has the name, the design gets a number ("Poster 2") and a message says so. Designs you renamed with the name box before this version get their file renamed to match.
+- **The Trash works both ways.** A design whose file you move to the Trash in Finder leaves Your designs, and comes back if you put it back. Emptying the Trash removes it for good. Deleting a design in the app still moves its file to the Trash.
+- Older designs now get their Finder preview too (they were waiting until they were saved again).
 
 ## What's new in v0.20.0
 

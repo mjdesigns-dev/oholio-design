@@ -817,6 +817,7 @@ function newDocument({ name = 'Untitled design', width, height, background = '#f
   App.sel = [];
   App.editingTextId = null; App.crop = null; App.pen = null; App.direct = { id: null, nodes: [] };
   App.filePath = null;
+  App.libName = null;
   App.libId = null; App.libFolder = null; App.savePath = null;
   App.placeAsk = !!place; App.placeHint = place ? placeHint : null;
   App.tplEdit = null; App.curve = null;

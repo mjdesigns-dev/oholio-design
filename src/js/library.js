@@ -1,5 +1,5 @@
 /* Oholio Design — design library: autosave, recent designs and folders.
-   Desktop: .oholi files in the designs folder (iCloud Drive › Oholio Designs), index and thumbnails in its App Data folder.
+   Desktop: .od files in the designs folder (iCloud Drive › Oholio Designs), index and thumbnails in its App Data folder.
    Web preview: IndexedDB in this browser (falls back to memory if storage is blocked). */
 'use strict';
 
@@ -160,6 +160,10 @@ const Library = {
   /* opens the signed-in profile's library */
   async init(profile = null) {
     clearTimeout(this.timer);
+    if (!this.listening && isNative() && typeof window.oholiNative.onLibChanged === 'function') {
+      this.listening = true;
+      window.oholiNative.onLibChanged((m) => this.externalChange(m).catch((err) => console.error(err)));
+    }
     this.seq = this.savedSeq = 0;
     this.data = { folders: [], designs: [], templates: [], catalog: null, dir: null };
     this.backend = isNative() && typeof window.oholiNative.lib === 'function' ? NativeLib : await WebLib.connect(profile?.db || 'oholi-library');
@@ -211,7 +215,9 @@ const Library = {
         const payload = this.backend.kind === 'native' ? await IO.projectPayload() : { json: IO.serialize() };
         const thumb = this.thumbCanvas();
         const meta = { w: App.doc.artboards[0].w, h: App.doc.artboards[0].h, pages: App.doc.artboards.length };
-        const o = { id: App.libId, name: App.doc.name, ...payload, meta, folder: App.libFolder || null, uid: App.doc.uid || null };
+        // knownName: the name Your designs had when this window last heard. If the design has a different name there
+        // now, it was renamed in Finder, and that name stays; otherwise a new name here renames its file.
+        const o = { id: App.libId, name: App.doc.name, knownName: App.libId ? (App.libName ?? null) : null, ...payload, meta, folder: App.libFolder || null, uid: App.doc.uid || null };
         if (!App.libId && App.savePath) o.path = App.savePath;
         if (this.backend.kind === 'native') o.thumb = await (await canvasToBlob(thumb, 'image/jpeg', 0.82)).arrayBuffer();
         else o.thumbURL = thumb.toDataURL('image/jpeg', 0.72);
@@ -220,8 +226,13 @@ const Library = {
         if (e.path) App.filePath = e.path;
         this.savedSeq = seq;
         if (this.seq === seq) { App.dirty = false; if (isNative()) window.oholiNative.setDirty?.(false); }
+        this.adoptName(e, o.name);
+        if (e.nameTaken) toast(`Another file in that folder is already called “${e.nameTaken}”, so this design is “${e.name}”.`, 'info', 6000);
+        if (e.renewUid && App.doc) { App.doc.uid = uid('doc'); this.changed(); }
+        this.noteTrash(e);
         const i = this.data.designs.findIndex((d) => d.id === e.id);
-        if (i >= 0) this.data.designs[i] = e; else this.data.designs.push(e);
+        if (e.trashed) { if (i >= 0) this.data.designs.splice(i, 1); }
+        else if (i >= 0) this.data.designs[i] = e; else this.data.designs.push(e);
         UI.refreshSaveState?.();
         if (!quiet) toast(this.persistent ? 'Saved to Your designs' : 'Saved for this session. This browser blocks storage, so use File › Save a copy to keep it.', 'ok');
         return e;
@@ -258,7 +269,47 @@ const Library = {
   /* a project file opened from disk joins the library */
   async adoptFile(path, name) {
     if (!path || this.backend.kind !== 'native') { App.libId = null; this.seq++; return; }
-    try { const e = await this.backend.register(path, name, App.doc?.uid); App.libId = e.id; App.libFolder = e.folder; await this.refresh(); } catch (err) { console.error(err); }
+    try {
+      const e = await this.backend.register(path, name, App.doc?.uid);
+      App.libId = e.id; App.libFolder = e.folder;
+      if (e.path) App.filePath = e.path;
+      // it's called what its file is called
+      App.libName = e.name;
+      if (App.doc && e.name && e.name !== App.doc.name) { App.doc.name = e.name; UI.refreshDocInfo?.(); }
+      if (e.renewUid && App.doc) { App.doc.uid = uid('doc'); this.changed(); }
+      await this.refresh();
+    } catch (err) { console.error(err); }
+  },
+  /* the name Your designs has for the open design (its file's name): the window shows it, unless the name was
+     changed here while the save was on its way */
+  adoptName(e, sentName) {
+    if (!App.doc || App.libId !== e.id || !e.name) return;
+    App.libName = e.name;
+    if (App.doc.name !== e.name && App.doc.name === sentName) { App.doc.name = e.name; UI.refreshDocInfo?.(); }
+  },
+  noteTrash(e) {
+    if (!e?.trashed || App.libId !== e.id || this.trashNoted === e.id) return;
+    this.trashNoted = e.id;
+    toast(`“${e.name}” is in the Trash, so it’s not in Your designs. Your changes are still being saved. To keep it, put it back in Finder (right-click it in the Trash › Put Back).`, 'info', 9000);
+  },
+  /* something changed in Finder: a design moved, was renamed, went to the Trash, or the Trash was emptied */
+  async externalChange(m) {
+    const list = Array.isArray(m?.designs) ? m.designs : [];
+    const mine = list.find((c) => c.id === App.libId);
+    if (mine && App.doc) {
+      if (mine.removed) { App.libId = null; App.libName = null; App.filePath = null; this.seq++; this.changed(); }
+      else {
+        if (mine.path) App.filePath = mine.path;
+        if (mine.trashed) this.noteTrash(mine);
+        else {
+          if (this.trashNoted === mine.id) this.trashNoted = null;
+          if (mine.name && mine.name !== App.libName) { App.libName = mine.name; App.doc.name = mine.name; UI.refreshDocInfo?.(); }
+        }
+      }
+    }
+    await this.refresh();
+    if (UI.homeOpen?.()) UI.renderHome?.();
+    if (m?.odRenamed) toast(`Your design files now end in .od (${m.odRenamed} renamed). Nothing inside them changed.`, 'ok', 7000);
   },
   /* a brand-new design: where should it be saved? A folder on the Mac (it also shows in Your designs), or, if the
      box is cancelled, Oholio Designs as before */
@@ -276,7 +327,7 @@ const Library = {
     if (!App.doc || App.libId || App.tplEdit) return;
     if (p) {
       App.savePath = p;
-      const parts = p.split(/[\\/]/), base = parts.pop().replace(/\.oholi$/i, ''), where = parts.pop() || '';
+      const parts = p.split(/[\\/]/), base = parts.pop().replace(/\.(od|oholi)$/i, ''), where = parts.pop() || '';
       if (base && base !== App.doc.name) { App.doc.name = base; UI.refreshDocInfo?.(); }
       const e = await this.save({ quiet: true, force: true });
       if (e) toast(`Saved “${App.doc.name}” in ${where ? `“${where}”` : 'your folder'}. It’s in Your designs too.`, 'ok', 4200);
@@ -302,9 +353,12 @@ const Library = {
   },
   async rename(id, name) {
     name = String(name || '').trim(); if (!name) return;
-    await this.backend.rename(id, name);
-    if (App.libId === id && App.doc) { App.doc.name = name; UI.refreshDocInfo(); this.changed(); }
+    if (id === App.libId) await this.flush();
+    const e = await this.backend.rename(id, name);
+    const now = e?.name || name;
+    if (App.libId === id && App.doc) { App.libName = now; App.doc.name = now; UI.refreshDocInfo(); this.changed(); }
     await this.refresh();
+    if (e && e.name && e.name !== name && e.name !== safeName(name)) toast(`Another file in that folder is already called “${name}”, so this one is “${e.name}”.`, 'info', 6000);
   },
   async duplicate(id) { const e = this.entry(id); await this.flush(); await this.backend.duplicate(id, (e?.name || 'Design') + ' copy'); await this.refresh(); },
   async remove(id) {

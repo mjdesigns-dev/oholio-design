@@ -20,7 +20,7 @@ const IO = {
     if (isNative()) {
       // On a Mac every file can be picked: macOS matches a list of extensions to file types and can grey out files
       // (like .ai when several apps claim it) that it pairs with a different type. Anything unreadable gets a note.
-      const kinds = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ai', 'pdf', PROJECT_EXT, 'ochre', 'json'];
+      const kinds = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ai', 'pdf', PROJECT_EXT, 'oholi', 'ochre', 'json'];
       const filters = isMac ? [] : [{ name: 'Images, Illustrator files, PDFs and Oholio Design projects', extensions: kinds }, { name: 'All files', extensions: ['*'] }];
       const f = await window.oholiNative.openFile({ filters });
       if (f) await IO.handleBlob(IO.fromNative(f), f.name, f.path);
@@ -38,7 +38,7 @@ const IO = {
     const lower = (name || '').toLowerCase();
     if (blob && !(blob instanceof Blob)) {
       // a very big file from the desktop app: projects, Illustrator files and PDFs are read in parts; anything else is too big
-      if (blob.lazy && /\.(oholi|ochre|json)$/.test(lower)) return IO.openProjectSource(pdfSourceFromPath(blob.path, blob.size), path);
+      if (blob.lazy && /\.(od|oholi|ochre|json)$/.test(lower)) return IO.openProjectSource(pdfSourceFromPath(blob.path, blob.size), path);
       if (blob.lazy && /\.(ai|pdf)$/.test(lower)) {
         const src = pdfSourceFromPath(blob.path, blob.size);
         if (!App.doc || UI.homeOpen() || (path && !at)) await openVectorFile(src, name, path);
@@ -46,14 +46,14 @@ const IO = {
       } else toast(`“${name}” is ${(blob.size / 1073741824).toFixed(1)} GB, too big to open as a picture. Save a smaller copy and open that.`, 'error', 9000);
       return;
     }
-    if (/\.(oholi|ochre|json)$/.test(lower)) {
+    if (/\.(od|oholi|ochre|json)$/.test(lower)) {
       if (blob.size > 64 * 1024 * 1024) return IO.openProjectSource(pdfSourceFromBlob(blob), path);
       try {
         const data = JSON.parse(await blob.text());
         if ((await Library.flush({ leaving: true })) === false) return;
         const known = path ? Library.data.designs.find((d) => d.path === path) : null;
         await IO.loadProject(data, path, known ? { libId: known.id, name: known.name, folder: known.folder } : {});
-        if (!known) { await Library.adoptFile(path && path.endsWith('.' + PROJECT_EXT) ? path : null, App.doc.name); if (!App.libId) Library.save(); }
+        if (!known) { await Library.adoptFile(isProjectName(path) ? path : null, App.doc.name); if (!App.libId) Library.save(); }
       }
       catch (err) { console.error(err); toast('That file isn’t a project Oholio Design can read.', 'error'); }
       return;
@@ -102,7 +102,7 @@ const IO = {
       if ((await Library.flush({ leaving: true })) === false) return;
       const known = path ? Library.data.designs.find((d) => d.path === path) : null;
       await IO.loadProject(data, path, known ? { libId: known.id, name: known.name, folder: known.folder } : {});
-      if (!known) { await Library.adoptFile(path && path.endsWith('.' + PROJECT_EXT) ? path : null, App.doc.name); if (!App.libId) Library.save(); }
+      if (!known) { await Library.adoptFile(isProjectName(path) ? path : null, App.doc.name); if (!App.libId) Library.save(); }
     } catch (err) { console.error(err); toast('That file isn’t a project Oholio Design can read.', 'error'); }
     finally { busy(false); }
   },
@@ -172,8 +172,9 @@ const IO = {
       if (lib.abName) nameArtboards(doc.artboards, lib.abName);
       // a design from Your designs or a file keeps its place; one started from a template asks where to save it
       newDocument({ name: lib.name || doc.name, artboards: doc.artboards, active: doc.active, layers, groups: data.groups || {}, place: !path && !lib.libId, docUid: doc.uid || null });
-      App.filePath = path && path.endsWith('.' + PROJECT_EXT) ? path : null;
+      App.filePath = isProjectName(path) ? path : null;
       App.libId = lib.libId || null; App.libFolder = lib.folder || null;
+      App.libName = lib.libId ? App.doc.name : null;   // the name Your designs has for it (see Library.save)
       Library.seq = Library.savedSeq = 0;
       UI.hideHome();
       if (!lib.quiet) toast(`Opened “${App.doc.name}”`);
@@ -188,7 +189,7 @@ const IO = {
     if (App.crop) applyCrop();
     await Library.save({ quiet: false, force: true });
   },
-  /* Save a copy as a .oholi file somewhere else; the library keeps the original */
+  /* Save a copy as a .od file somewhere else; the library keeps the original */
   async saveCopyAs() {
     if (!App.doc) return;
     if (App.editingTextId) commitTextEdit();

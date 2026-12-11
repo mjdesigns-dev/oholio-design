@@ -10,7 +10,8 @@ let _uid = 1;
 const uid = (p = 'l') => p + (_uid++).toString(36) + Math.random().toString(36).slice(2, 6);
 
 const APP_NAME = 'Oholio Design';
-const PROJECT_EXT = 'oholi';
+const PROJECT_EXT = 'od';   // design files (earlier versions saved .oholi, and .ochre before that; both still open)
+const isProjectName = (n) => /\.(od|oholi|ochre)$/i.test(String(n || ''));
 const isNative = () => typeof window.oholiNative === 'object' && !!window.oholiNative;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = isMac ? '⌘' : 'Ctrl+';

@@ -32,7 +32,12 @@ let quitting = false;
 let closeTimer = 0;
 let closing = false;
 const pendingOpen = [];
-const PROJECT_EXTS = ['.oholi', '.ochre'];
+/* Designs are .od files. Files from earlier versions (.oholi, and .ochre from the very first ones) still open, and
+   are renamed to .od: a rename only, so what's inside never changes. */
+const DESIGN_EXT = '.od';
+const OLD_EXTS = ['.oholi', '.ochre'];
+const PROJECT_EXTS = [DESIGN_EXT, ...OLD_EXTS];
+const isProject = (p) => PROJECT_EXTS.includes(path.extname(String(p || '')).toLowerCase());
 
 function createWindow() {
   win = new BrowserWindow({
@@ -164,7 +169,7 @@ const toBuffer = (data) => {
 /* A file the window asked to open. Big Illustrator files and PDFs (they can be gigabytes) aren't read here: the
    window gets their name and size and reads just the parts it needs with read-file-range, so the whole file never
    has to fit through to the window or sit in memory at once. */
-const LAZY_EXTS = ['.ai', '.pdf', '.oholi', '.ochre', '.json'];
+const LAZY_EXTS = ['.ai', '.pdf', '.od', '.oholi', '.ochre', '.json'];
 const LAZY_FROM = 32 * 1024 * 1024;            // bigger than this: read in parts
 const TOO_BIG = 200 * 1024 * 1024;             // pictures bigger than this can't be sent to the window in one go
 const openedPaths = new Set();                 // files the person picked, which the window may read parts of
@@ -208,18 +213,18 @@ ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, 
     target = res.filePath;
   }
   if (token) await writeAtomicFrom(target, await takeUpload(token)); else await fs.writeFile(target, toBuffer(data));
-  if (PROJECT_EXTS.includes(path.extname(target))) { app.addRecentDocument(target); if (thumb) designIcon({ path: target, id: null, updated: Date.now() }, thumb); }
+  if (isProject(target)) { app.addRecentDocument(target); if (thumb) designIcon({ path: target, id: null, updated: Date.now() }, thumb); }
   return { path: target };
 });
 ipcMain.handle('open-file', async (_e, { filters }) => {
   const res = await dialog.showOpenDialog(win, { properties: ['openFile'], ...(Array.isArray(filters) && filters.length ? { filters } : {}) });
   if (res.canceled || !res.filePaths.length) return null;
   const p = res.filePaths[0];
-  if (PROJECT_EXTS.includes(path.extname(p))) app.addRecentDocument(p);
+  if (isProject(p)) app.addRecentDocument(p);
   return readForRenderer(p);
 });
 ipcMain.handle('read-path', async (_e, p) => {
-  if (!PROJECT_EXTS.includes(path.extname(p))) throw new Error('Only Oholio Design projects can be reopened from Recent.');
+  if (!isProject(p)) throw new Error('Only Oholio Design projects can be reopened from Recent.');
   return readForRenderer(p);
 });
 ipcMain.handle('choose-folder', async () => {
@@ -258,7 +263,7 @@ ipcMain.on('close-cancel', () => { clearTimeout(closeTimer); quitting = false; c
 app.on('before-quit', () => { quitting = true; });
 
 /* ---------- design library ----------
-   Designs autosave as .oholi files in the profile's designs folder (iCloud Drive › Oholio Designs once it has
+   Designs autosave as .od files in the profile's designs folder (iCloud Drive › Oholio Designs once it has
    moved there, Documents › Oholi Designs before that). The index (names, folders, dates), thumbnails and
    templates live in its "App Data" folder (in the app's own data folder until the move). Folders in the
    library are organizational only; files stay put. */
@@ -337,7 +342,7 @@ async function fileForWindow(p) {
 }
 async function libWrite() { await writeAtomic(LIB.index(), JSON.stringify(libIndex)); }
 const safeFile = (s) => String(s || 'Untitled design').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^\.+/, '').trim().slice(0, 120) || 'Untitled design';
-async function uniquePath(dir, base, ext = '.oholi', except = null) {
+async function uniquePath(dir, base, ext = DESIGN_EXT, except = null) {
   for (let i = 1; i < 10000; i++) {
     const p = path.join(dir, (i === 1 ? base : `${base} ${i}`) + ext);
     if (p === except) return p;
@@ -373,13 +378,13 @@ async function pickDesignPath({ name, hint, title, button } = {}) {
     title: title || 'Save your new design',
     message: 'Choose a folder for this design. It will also show in Your designs.',
     buttonLabel: button || 'Save',
-    defaultPath: path.join(dir || LIB.dir(), safeFile(name) + '.oholi'),
-    filters: [{ name: 'Oholio Design', extensions: ['oholi'] }],
+    defaultPath: path.join(dir || LIB.dir(), safeFile(name) + DESIGN_EXT),
+    filters: [{ name: 'Oholio Design', extensions: ['od'] }],
     properties: ['createDirectory', 'showOverwriteConfirmation'],
   });
   if (res.canceled || !res.filePath) return null;
   let p = res.filePath;
-  if (path.extname(p).toLowerCase() !== '.oholi') p += '.oholi';
+  if (path.extname(p).toLowerCase() !== DESIGN_EXT) p += DESIGN_EXT;
   libIndex.place = path.dirname(p);
   return p;
 }
@@ -390,32 +395,285 @@ ipcMain.handle('design-place', async (_e, o) => {
   if (p) placedPaths.add(p);
   return p;
 });
-/* ---- design previews as Finder icons (Mac, see designicons.js) ---- */
+/* ---- design previews as Finder icons, and bookmarks that follow a file when it's moved (Mac, see designicons.js) ---- */
 let icons = null;
-function designIcon(e, thumb = null) {
+let designIcons = null;
+const iconsLib = () => designIcons || (designIcons = require('./designicons.js'));
+/* automated tests (not on a Mac): a stand-in for bookmarks, the file's number on the disk, found again by looking
+   through the test's folder. Only when OHOLI_TEST_BOOKMARKS names that folder. */
+const TEST_BM = !isMac && process.env.OHOLI_TEST_BOOKMARKS ? process.env.OHOLI_TEST_BOOKMARKS : '';
+async function testBookmarks(list) {
+  const where = new Map();
+  const walk = async (d, depth) => {
+    let names = []; try { names = await fs.readdir(d, { withFileTypes: true }); } catch (_) { return; }
+    for (const n of names) {
+      const p = path.join(d, n.name);
+      if (n.isDirectory() && depth < 6) await walk(p, depth + 1);
+      else if (n.isFile()) { try { where.set('test:' + (await fs.stat(p)).ino, p); } catch (_) { /* gone */ } }
+    }
+  };
+  await walk(TEST_BM, 0);
+  return list.map((bm) => where.get(bm) || '');
+}
+const resolveBookmarks = (list) => (TEST_BM ? testBookmarks(list) : iconsLib().resolveBookmarks(list));
+function designIcon(e, thumb = null, { icon = true } = {}) {
+  if (TEST_BM && e?.path && e.id) {
+    const { id, path: p } = e;
+    fs.stat(p).then((st) => libQueue(async () => { const d = libIndex && findEntry(id); if (d && d.path === p) { d.bm = 'test:' + st.ino; await libWrite(); } })).catch(() => {});
+    return;
+  }
   if (!isMac || !e?.path) return;
   if (!icons) {
-    icons = require('./designicons.js').iconQueue({
+    icons = iconsLib().iconQueue({
       nativeImage,
       tempDir: () => app.getPath('temp'),
       thumbFor: (j) => (j.id ? fs.readFile(LIB.thumb(j.id)).catch(() => null) : null),
       onDone: (done) => libQueue(async () => {
         if (!libIndex) return;
         let n = 0;
-        for (const j of done) { const d = findEntry(j.id); if (d && d.path === j.file) { d.iconAt = j.stamp; n++; } }
+        for (const j of done) {
+          const d = findEntry(j.id);
+          if (!d || d.path !== j.file) continue;
+          if (j.iconSet) d.iconAt = j.stamp;
+          if (j.bm) d.bm = j.bm;
+          n++;
+        }
         if (n) await libWrite();
       }).catch(() => {}),
     });
   }
-  icons.add({ file: e.path, id: e.id, stamp: e.updated || e.created || 1, thumb: thumb ? toBuffer(thumb) : null });
+  icons.add({ file: e.path, id: e.id, stamp: e.updated || e.created || 1, thumb: thumb ? toBuffer(thumb) : null, icon });
 }
-/* designs whose file hasn't got its preview icon yet (saved before, or by an older version) */
+/* iCloud keeps only a placeholder on the Mac for a file that hasn't been opened in a while: it has a size but no
+   space on the disk. Reading it, or giving it an icon, would download it, so those wait until it's opened. */
+const cloudOnly = (st) => isMac && st.size > 0 && st.blocks === 0;
+/* designs whose file hasn't got its preview icon or its bookmark yet (saved before, or by an older version) */
 async function designIconsCatchUp() {
+  if (TEST_BM) { for (const e of libIndex.designs) if (!e.bm && !e.trashed && (await fileState(e.path)) === 'here') designIcon(e); return; }
   if (!isMac) return;
   for (const e of libIndex.designs) {
-    if (e.iconAt === (e.updated || e.created || 1)) continue;
-    if ((await fileState(e.path)) !== 'local') continue;
-    designIcon(e);
+    let needIcon = e.iconAt !== (e.updated || e.created || 1);
+    if ((!needIcon && e.bm) || e.trashed) continue;
+    let st; try { st = await fs.stat(e.path); } catch (_) { continue; }
+    if (cloudOnly(st)) { if (e.bm) continue; needIcon = false; }
+    designIcon(e, null, { icon: needIcon });
+  }
+}
+
+/* ---- keeping Your designs and Finder in step ----
+   A design keeps a bookmark of its file: macOS's way of finding a file again after it's been moved or renamed (the
+   way Finder's Recent items still open after you move them). A design whose file isn't where it was is looked up by
+   its bookmark, wherever it went, and takes the file's new name. Renaming a design in the app renames its file. A
+   file moved to the Trash drops out of Your designs, and comes back if it's put back. The check runs when Your
+   designs is shown, when you come back to the app, and when a folder that holds a design changes. */
+const nfc = (s) => String(s || '').normalize('NFC');
+const baseOf = (p) => path.basename(p, path.extname(p));
+const inTrash = (p) => /(^|[\\/])\.Trash(es)?([\\/]|$)/.test(p) || /[\\/]\$Recycle\.Bin[\\/]/i.test(p);
+/* the file moved to p: follow it (and its new name, if Finder renamed it). True if anything changed. */
+function followFile(e, p) {
+  if (!p || p === e.path) return false;
+  const was = e.trashed ? (e.home || e.path) : e.path;
+  if (inTrash(p)) { if (!e.trashed) { e.trashed = true; e.home = e.path; } e.path = p; return true; }
+  delete e.trashed; delete e.home;
+  e.path = p;
+  if (nfc(baseOf(was)) !== nfc(baseOf(p))) e.name = baseOf(p);
+  return true;
+}
+/* the design's own ID, from the start of its file (a saved design starts with its details, then its layers) */
+async function designUidOf(p) {
+  let fh = null;
+  try {
+    fh = await fs.open(p, 'r');
+    const buf = Buffer.alloc(256 * 1024);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    const s = buf.toString('utf8', 0, bytesRead);
+    const i = s.indexOf('"doc":');
+    const m = i >= 0 ? /"uid":"([^"\\]{1,80})"/.exec(s.slice(i, s.indexOf('"layers"', i) > 0 ? s.indexOf('"layers"', i) : undefined)) : null;
+    return m ? m[1] : null;
+  } catch (_) { return null; } finally { await fh?.close().catch(() => {}); }
+}
+/* design files in your home folder, from Spotlight (Mac): skips the Trash, apps and hidden or system folders */
+async function spotlightDesigns() {
+  if (!isMac || process.env.OHOLI_NO_SPOTLIGHT) return [];
+  const home = os.homedir();
+  const q = PROJECT_EXTS.map((x) => `kMDItemFSName == "*${x}"c`).join(' || ');
+  const out = await new Promise((res) => execFile('/usr/bin/mdfind', ['-0', '-onlyin', home, q], { timeout: 20000, maxBuffer: 1 << 25 }, (err, so) => res(err ? '' : String(so))));
+  const cloud = path.join('Library', 'Mobile Documents', 'com~apple~CloudDocs') + path.sep;
+  return out.split('\0').filter(Boolean).filter((p) => {
+    if (!isProject(p) || inTrash(p) || /\.app[\\/]/i.test(p)) return false;
+    const r = path.relative(home, p);
+    if (r.startsWith('..') || path.isAbsolute(r)) return false;
+    if (r.startsWith('Library' + path.sep) && !r.startsWith(cloud)) return false;
+    return !r.split(path.sep).slice(0, -1).some((s) => s.startsWith('.'));
+  });
+}
+const spotTried = new Map();   // design → when Spotlight last looked for its file
+const uidSeen = new Map();     // design files Spotlight found → their design ID (read once per version of the file)
+const bmTried = new Map();   // bookmark → when it last failed to find its file (asked again after a while)
+/* designs whose file isn't where it was: find each one again */
+async function relink(list) {
+  const changed = [];
+  const ask = list.filter((e) => e.bm && (!bmTried.has(e.bm) || Date.now() - bmTried.get(e.bm) > 15000 || e.trashed));
+  const where = ask.length ? await resolveBookmarks(ask.map((e) => e.bm)) : [];
+  const answer = new Map(ask.map((e, i) => [e, where[i]]));
+  for (const e of list) {
+    let p = answer.get(e);
+    if (p && !isProject(p)) p = null;                 // renamed to something that isn't a design any more
+    if (!p) {
+      // renamed to .od before the list was saved (the same design: its ID inside matches)
+      const ext = path.extname(e.path);
+      if (OLD_EXTS.includes(ext.toLowerCase())) {
+        const q = e.path.slice(0, -ext.length) + DESIGN_EXT;
+        if ((await fileState(q)) === 'here') { const u = await designUidOf(q); if (!e.uid || !u || u === e.uid) p = q; }
+      }
+    }
+    // never two designs for one file
+    if (p && libIndex.designs.some((d) => d !== e && d.path === p)) p = null;
+    if (p) { bmTried.delete(e.bm); spotTried.delete(e.id); if (followFile(e, p)) changed.push(e); continue; }
+    if (answer.has(e)) {
+      if (e.bm) bmTried.set(e.bm, Date.now());
+      // the Trash was emptied: the design was deleted in Finder
+      if (e.trashed && answer.get(e) === '') { e.gone = true; changed.push(e); }
+    }
+  }
+  // still not found (moved to another disk, or before it had a bookmark): Spotlight may know where its file went
+  // (right away for a design that's just gone missing, then every couple of minutes)
+  const still = list.filter((e) => !changed.includes(e) && e.uid && !e.trashed && Date.now() - (spotTried.get(e.id) || 0) > 120000);
+  if (still.length) {
+    for (const e of still) spotTried.set(e.id, Date.now());
+    const want = new Map(still.map((e) => [e.uid, e]));
+    const known = new Set(libIndex.designs.map((d) => d.path));
+    let read = 0;
+    for (const p of await spotlightDesigns()) {
+      if (known.has(p)) continue;
+      let st; try { st = await fs.stat(p); } catch (_) { continue; }
+      if (cloudOnly(st)) continue;
+      const key = `${st.mtimeMs}:${st.size}`;
+      let seen = uidSeen.get(p);
+      if (!seen || seen.key !== key) { if (read++ > 120) continue; seen = { key, uid: await designUidOf(p) }; uidSeen.set(p, seen); }
+      const e = want.get(seen.uid);
+      if (!e || libIndex.designs.some((d) => d !== e && d.path === p)) continue;
+      want.delete(e.uid);
+      followFile(e, p); delete e.bm; changed.push(e);
+      if (!want.size) break;
+    }
+  }
+  return changed;
+}
+/* the design is renamed: its file too, wherever it is. Finder can't have two files with the same name in a folder,
+   so a name that's taken gets a number ("Poster 2"), and the design takes that name too. */
+async function renameDesign(e, name) {
+  name = String(name || '').trim().slice(0, 200);
+  if (!name) return false;
+  const was = e.name;
+  if (e.trashed || (await fileState(e.path)) !== 'here') { e.name = name; return was !== name; }
+  const ext = path.extname(e.path) || DESIGN_EXT, dir = path.dirname(e.path), want = safeFile(name);
+  if (nfc(baseOf(e.path)) !== nfc(want)) {
+    let target = path.join(dir, want + ext);
+    // a change of capitals only is the same file to the Mac
+    if (target.toLowerCase() !== e.path.toLowerCase()) target = await uniquePath(dir, want, ext, e.path);
+    try { noteWrite(e.path); noteWrite(target); await fs.rename(e.path, target); e.path = target; } catch (_) { e.name = name; return was !== name; }
+  }
+  if (nfc(baseOf(e.path)) === nfc(want)) { e.name = name; return true; }
+  e.name = baseOf(e.path);
+  return 'taken';
+}
+/* a design file from an earlier version (.oholi): renamed to .od */
+async function renameToOd(e) {
+  const ext = path.extname(e.path);
+  if (!OLD_EXTS.includes(ext.toLowerCase()) || e.trashed || (await fileState(e.path)) !== 'here') return false;
+  const base = baseOf(e.path);
+  const target = await uniquePath(path.dirname(e.path), base, DESIGN_EXT);
+  try { noteWrite(e.path); noteWrite(target); await fs.rename(e.path, target); } catch (_) { return false; }
+  e.path = target;
+  if (nfc(baseOf(target)) !== nfc(base) && nfc(safeFile(e.name)) === nfc(base)) e.name = baseOf(target);
+  return true;
+}
+/* one time: design files from earlier versions that aren't in Your designs (saved copies, say) are renamed to .od
+   too: the ones in folders that hold your designs, and the ones Spotlight finds in your home folder */
+async function renameLooseFiles() {
+  const dirs = new Set([LIB.dir(), libIndex.place, ...libIndex.designs.map((d) => path.dirname(d.path))].filter(Boolean));
+  const files = new Set(await spotlightDesigns());
+  for (const d of dirs) { try { for (const n of await fs.readdir(d)) files.add(path.join(d, n)); } catch (_) { /* gone */ } }
+  const known = new Set(libIndex.designs.map((d) => d.path));
+  let n = 0;
+  for (const p of files) {
+    const ext = path.extname(p);
+    if (!OLD_EXTS.includes(ext.toLowerCase()) || known.has(p) || inTrash(p) || inside(LIB.data(), p)) continue;   // templates are renamed on their own
+    try { if (!(await fs.lstat(p)).isFile()) continue; } catch (_) { continue; }
+    try { const target = await uniquePath(path.dirname(p), path.basename(p, ext), DESIGN_EXT); await fs.rename(p, target); n++; } catch (_) { /* locked or read-only: it still opens */ }
+  }
+  return n;
+}
+/* the window hears what changed, so Your designs and the open design's name stay current */
+function tellWindow(list, extra = {}) {
+  if (!win || (!list.length && !Object.keys(extra).length)) return;
+  win.webContents.send('lib-changed', { ...extra, designs: list.map((e) => ({ id: e.id, name: e.name, path: e.path, trashed: !!e.trashed, removed: !!e.gone })) });
+}
+async function syncFiles() {
+  if (!libIndex) return [];
+  const changed = new Set();
+  let save = false;
+  const lost = [];
+  for (const e of libIndex.designs) if ((await fileState(e.path)) === 'missing') lost.push(e);
+  if (lost.length) for (const e of await relink(lost)) changed.add(e);
+  const gone = libIndex.designs.filter((e) => e.gone);
+  if (gone.length) { libIndex.designs = libIndex.designs.filter((e) => !e.gone); for (const e of gone) fs.unlink(LIB.thumb(e.id)).catch(() => {}); }
+  // design files from earlier versions are renamed to .od as they're seen (one in iCloud waits until it's on this Mac)
+  let renamed = 0;
+  for (const e of libIndex.designs) if (await renameToOd(e)) { changed.add(e); renamed++; }
+  if (!libIndex.odV) {
+    await migrateTemplates();
+    renamed += await renameLooseFiles();
+    libIndex.odV = 1; save = true;
+  }
+  // one time: designs renamed in the app before this version kept their old file name; each file now takes its
+  // design's name (one this app didn't make keeps its file name, and the design takes that instead)
+  if (!libIndex.namesV) {
+    for (const e of libIndex.designs) {
+      if (e.trashed || (await fileState(e.path)) !== 'here' || nfc(safeFile(e.name)) === nfc(baseOf(e.path))) continue;
+      if (e.owned) await renameDesign(e, e.name); else e.name = baseOf(e.path);
+      changed.add(e);
+    }
+    libIndex.namesV = 1; save = true;
+  }
+  if (changed.size || save) await libWrite();
+  const list = [...changed];
+  for (const e of list) if (!e.gone && !e.trashed) designIcon(e, null, { icon: false });   // a fresh bookmark for where it is now
+  tellWindow(list, renamed && libIndex.odNotice !== 1 ? { odRenamed: renamed } : {});
+  if (renamed && libIndex.odNotice !== 1) { libIndex.odNotice = 1; await libWrite(); }
+  watchFolders();
+  return list;
+}
+/* watch the folders that hold designs, so a move or rename in Finder shows up right away */
+const watchers = new Map();
+const ownWrites = new Map();   // files this app just wrote or renamed (their folder's change isn't news)
+function noteWrite(p) { ownWrites.set(p, Date.now()); if (ownWrites.size > 500) for (const [k, t] of ownWrites) if (Date.now() - t > 10000) ownWrites.delete(k); }
+let syncTimer = 0;
+function syncSoon(ms = 0) {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    if (!activeProfile) return;
+    libQueue(async () => { await libLoad(); await syncFiles(); }).catch((err) => console.warn('Design files', err));
+  }, ms);
+}
+function watchFolders() {
+  const dirs = new Set();
+  if (libIndex) for (const e of libIndex.designs) if (!e.trashed) dirs.add(path.dirname(e.path));
+  for (const [d, w] of watchers) if (!dirs.has(d)) { try { w.close(); } catch (_) { /* closed */ } watchers.delete(d); }
+  for (const d of dirs) {
+    if (watchers.has(d) || watchers.size >= 200) continue;
+    try {
+      const w = fsSync.watch(d, { persistent: false }, (_ev, name) => {
+        const n = String(name || '');
+        if (n.endsWith('.saving')) return;
+        const t = ownWrites.get(path.join(d, n));
+        if (t && Date.now() - t < 4000) return;
+        syncSoon(600);
+      });
+      w.on('error', () => { try { w.close(); } catch (_) { /* closed */ } watchers.delete(d); });
+      watchers.set(d, w);
+    } catch (_) { /* the folder is gone, or can't be watched */ }
   }
 }
 async function moveFile(from, to) {
@@ -435,12 +693,34 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
   const now = Date.now();
   switch (op) {
     case 'list': {
+      try { await syncFiles(); } catch (err) { console.warn('Design files', err); }
       designIconsCatchUp().catch(() => {});
-      return { folders: libIndex.folders, designs: await Promise.all(libIndex.designs.map(entryOut)), templates: await Promise.all(libIndex.templates.map(tplOut)), catalog: libIndex.catalog, dir: LIB.dir() };
+      return { folders: libIndex.folders, designs: await Promise.all(libIndex.designs.filter((d) => !d.trashed).map(entryOut)), templates: await Promise.all(libIndex.templates.map(tplOut)), catalog: libIndex.catalog, dir: LIB.dir() };
     }
     case 'save': {
       let e = req.id ? findEntry(req.id) : null;
-      if (!e) {
+      let moved = false, nameTaken = null;
+      if (e) {
+        // moved or renamed in Finder since the last save: save where the file is now, under its new name
+        if ((await fileState(e.path)) === 'missing') moved = (await relink([e])).length > 0;
+        // the Trash was emptied while the design was open: it's saved again where it was
+        if (e.gone) {
+          delete e.gone; delete e.trashed;
+          const dir = e.home ? path.dirname(e.home) : LIB.dir();
+          delete e.home; delete e.bm;
+          e.path = await uniquePath((await fileState(dir)) === 'here' ? dir : LIB.dir(), safeFile(e.name));
+          moved = true;
+        }
+        if (await renameToOd(e)) moved = true;
+        // renamed in the app since the last save: the file takes the new name. Renamed in Finder since then (the
+        // window still had the old name): Finder's name stays.
+        const typed = String(req.name || '').trim();
+        if (typed && typed !== e.name && (req.knownName == null || req.knownName === e.name)) {
+          const r = await renameDesign(e, typed);
+          if (r) moved = true;
+          if (r === 'taken') nameTaken = typed;
+        }
+      } else {
         let p;
         if (req.path && placedPaths.has(req.path)) {
           // a new design saved where the person picked; a design already listed at that path is replaced by it
@@ -450,21 +730,33 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
           await fs.mkdir(LIB.dir(), { recursive: true });
           p = await uniquePath(LIB.dir(), safeFile(req.name));
         }
-        e = { id: crypto.randomUUID(), name: req.name || 'Untitled design', path: p, folder: req.folder || null, created: now, owned: true };
+        // the design is called what its file is called ("Untitled design 2" when that name was taken)
+        const name = String(req.name || '').trim() || 'Untitled design';
+        e = { id: crypto.randomUUID(), name: nfc(safeFile(name)) === nfc(baseOf(p)) ? name : baseOf(p), path: p, folder: req.folder || null, created: now, owned: true };
         libIndex.designs.push(e);
       }
+      noteWrite(e.path);
       await writeSaved(e.path, req);
-      Object.assign(e, { name: req.name || e.name, updated: now, opened: now, w: req.meta?.w, h: req.meta?.h, pages: req.meta?.pages || 1 });
-      if (req.uid) e.uid = String(req.uid).slice(0, 80);
+      Object.assign(e, { updated: now, opened: now, w: req.meta?.w, h: req.meta?.h, pages: req.meta?.pages || 1 });
+      // a design ID another design already has (a copy made in Finder or with Duplicate): the window makes a new one
+      let renewUid = false;
+      if (req.uid) {
+        const id = String(req.uid).slice(0, 80);
+        if (libIndex.designs.some((d) => d !== e && d.uid === id)) renewUid = true; else e.uid = id;
+      }
       await writeThumb(e.id, req.thumb);
       await libWrite();
       app.addRecentDocument(e.path);
       designIcon(e, req.thumb);
-      return entryOut(e);
+      if (moved) watchFolders();
+      return { ...(await entryOut(e)), renewUid, nameTaken };
     }
     case 'open': {
       const e = findEntry(req.id);
       if (!e) throw new Error('That design is no longer in your library.');
+      // moved or renamed in Finder: open it from where it is now
+      if ((await fileState(e.path)) === 'missing' && (await relink([e])).length) { await libWrite(); watchFolders(); }
+      if ((await fileState(e.path)) === 'missing') throw new Error(`Its file isn’t where it was, and it couldn’t be found. Click ⋯ on the design and choose Find File… to show where it is now.`);
       if (!(await ensureLocal(e.path))) throw new Error('This design is still in iCloud and hasn’t downloaded yet. Check that your Mac is online, then try again.');
       const file = await fileForWindow(e.path);
       e.opened = now; await libWrite();
@@ -472,31 +764,43 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
     }
     case 'register': {
       const p = String(req.path || '');
-      if (!PROJECT_EXTS.includes(path.extname(p))) throw new Error('Not an Oholio Design project');
+      if (!isProject(p)) throw new Error('Not an Oholio Design project');
       let e = libIndex.designs.find((d) => d.path === p);
-      // the same design moved or renamed in Finder: its entry follows it
+      // the same design moved or renamed in Finder: its entry follows it (and takes the file's name)
+      if (!e) {
+        const lost = [];
+        for (const d of libIndex.designs) if ((await fileState(d.path)) === 'missing') lost.push(d);
+        if (lost.length) { await relink(lost); e = libIndex.designs.find((d) => d.path === p) || null; }
+      }
       if (!e && req.uid) {
         const same = libIndex.designs.find((d) => d.uid === req.uid);
-        if (same && (await fileState(same.path)) === 'missing') { same.path = p; e = same; }
+        if (same && (await fileState(same.path)) === 'missing') { followFile(same, p); e = same; }
       }
+      const created = !e;
+      // a design opened from Finder is called what its file is called
       if (!e) {
-        e = { id: crypto.randomUUID(), name: req.name || path.basename(p, path.extname(p)), path: p, folder: null, created: now, updated: now, owned: insideLib(p) };
+        e = { id: crypto.randomUUID(), name: baseOf(p), path: p, folder: null, created: now, updated: now, owned: insideLib(p) };
         libIndex.designs.push(e);
       }
-      if (req.uid && !e.uid) e.uid = String(req.uid).slice(0, 80);
+      let renewUid = false;
+      if (req.uid) {
+        const id = String(req.uid).slice(0, 80);
+        if (libIndex.designs.some((d) => d !== e && d.uid === id)) renewUid = created; else if (!e.uid) e.uid = id;
+      }
+      await renameToOd(e);
       e.opened = now;
       await libWrite();
-      return entryOut(e);
+      designIcon(e, null, { icon: e.iconAt !== (e.updated || e.created || 1) });   // its preview icon, if it hasn't one, and a bookmark
+      watchFolders();
+      return { ...(await entryOut(e)), renewUid };
     }
     case 'rename': {
       const e = findEntry(req.id); if (!e) return null;
-      e.name = String(req.name || e.name).slice(0, 200);
-      // a file Oholio Design made (in Oholio Designs or a folder picked for it) takes the new name too
-      if (e.owned) {
-        const target = await uniquePath(path.dirname(e.path), safeFile(e.name), path.extname(e.path), e.path);
-        if (target !== e.path) { try { await fs.rename(e.path, target); e.path = target; } catch (_) { /* keep the old file name */ } }
-      }
+      if ((await fileState(e.path)) === 'missing') await relink([e]);
+      // its file takes the new name too, wherever it is
+      await renameDesign(e, req.name);
       await libWrite();
+      watchFolders();
       return entryOut(e);
     }
     case 'duplicate': {
@@ -507,8 +811,10 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
       const name = req.name || e.name + ' copy';
       const p = await uniquePath(dir, safeFile(name));
       await ensureLocal(e.path);
+      noteWrite(p);
       await fs.copyFile(e.path, p);
-      const d = { ...e, id: crypto.randomUUID(), name, path: p, created: now, updated: now, opened: 0, owned: true };
+      const d = { ...e, id: crypto.randomUUID(), name: nfc(safeFile(name)) === nfc(baseOf(p)) ? name : baseOf(p), path: p, created: now, updated: now, opened: 0, owned: true };
+      delete d.uid; delete d.bm; delete d.trashed; delete d.home;
       libIndex.designs.push(d);
       try { await fs.copyFile(LIB.thumb(e.id), LIB.thumb(d.id)); } catch (_) { /* no thumbnail */ }
       d.iconAt = 0;
@@ -518,7 +824,7 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
     }
     case 'delete': {
       const e = findEntry(req.id); if (!e) return true;
-      if (e.owned && req.trash !== false) { try { await shell.trashItem(e.path); } catch (_) { /* already gone */ } }
+      if (e.owned && req.trash !== false) { try { noteWrite(e.path); await shell.trashItem(e.path); } catch (_) { /* already gone */ } }
       libIndex.designs = libIndex.designs.filter((d) => d.id !== e.id);
       try { await fs.unlink(LIB.thumb(e.id)); } catch (_) { /* none */ }
       await libWrite();
@@ -551,24 +857,29 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
       if (!target || target === e.path) return entryOut(e);
       const other = libIndex.designs.find((d) => d.path === target && d.id !== e.id);
       if (other) libIndex.designs = libIndex.designs.filter((d) => d !== other);
+      noteWrite(e.path); noteWrite(target);
       await moveFile(e.path, target);
-      e.path = target; e.owned = true; e.iconAt = 0;
+      followFile(e, target); e.owned = true; e.iconAt = 0;
       await libWrite();
       designIcon(e);
+      watchFolders();
       return entryOut(e);
     }
     case 'locate': {
       // a design whose file was moved: point it at the file again
       const e = findEntry(req.id);
       if (!e) return null;
-      const res = await dialog.showOpenDialog(win, { title: `Find “${e.name}”`, buttonLabel: 'Choose', properties: ['openFile'], filters: [{ name: 'Oholio Design', extensions: ['oholi', 'ochre'] }] });
+      const res = await dialog.showOpenDialog(win, { title: `Find “${e.name}”`, buttonLabel: 'Choose', properties: ['openFile'], filters: [{ name: 'Oholio Design', extensions: ['od', 'oholi', 'ochre'] }] });
       if (res.canceled || !res.filePaths.length) return null;
       const p = res.filePaths[0];
       const other = libIndex.designs.find((d) => d.path === p && d.id !== e.id);
       if (other) libIndex.designs = libIndex.designs.filter((d) => d !== other);
-      e.path = p; e.iconAt = 0;
+      if (!followFile(e, p)) e.path = p;
+      e.iconAt = 0;
+      await renameToOd(e);
       await libWrite();
       designIcon(e);
+      watchFolders();
       return entryOut(e);
     }
     case 'reveal': {
@@ -589,16 +900,30 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
 }));
 
 /* ---------- My templates ----------
-   Saved in the app's data folder as .oholi files with a thumbnail each. Using one starts a new design. */
+   Saved in the app's data folder as .od files with a thumbnail each. Using one starts a new design. */
 const TPL = {
   dir: () => path.join(LIB.data(), 'templates'),
-  file: (id) => path.join(TPL.dir(), String(id).replace(/[^a-z0-9-]/gi, '') + '.oholi'),
+  file: (id) => path.join(TPL.dir(), String(id).replace(/[^a-z0-9-]/gi, '') + DESIGN_EXT),
+  old: (id) => path.join(TPL.dir(), String(id).replace(/[^a-z0-9-]/gi, '') + '.oholi'),
   thumb: (id) => path.join(TPL.dir(), String(id).replace(/[^a-z0-9-]/gi, '') + '.jpg'),
 };
 async function tplOut(t) {
   let thumbUrl = null;
   try { await fs.access(TPL.thumb(t.id)); thumbUrl = pathToFileURL(TPL.thumb(t.id)).href + '?v=' + (t.updated || 0); } catch (_) { /* no thumbnail */ }
   return { ...t, thumbUrl };
+}
+/* a template's file: .od, or .oholi from before (until it's renamed) */
+async function tplFile(id) {
+  if ((await fileState(TPL.file(id))) !== 'missing') return TPL.file(id);
+  return (await fileState(TPL.old(id))) !== 'missing' ? TPL.old(id) : TPL.file(id);
+}
+/* templates saved as .oholi: renamed to .od (a rename only) */
+async function migrateTemplates() {
+  for (const t of libIndex.templates) {
+    const from = TPL.old(t.id), to = TPL.file(t.id);
+    if ((await fileState(from)) !== 'here' || (await fileState(to)) !== 'missing') continue;
+    try { await fs.rename(from, to); } catch (_) { /* leave it; it still opens */ }
+  }
 }
 async function tplOp(req, now) {
   const find = (id) => libIndex.templates.find((t) => t.id === id);
@@ -621,6 +946,8 @@ async function tplOp(req, now) {
       if (req.cat) t.cat = String(req.cat).slice(0, 80);
       if (req.jsonToken && req.action !== 'from-design') await writeSaved(TPL.file(t.id), req);
       else await writeAtomic(TPL.file(t.id), toBuffer(json));
+      // replaced: an older .oholi copy of it isn't needed (the new one was written first)
+      if ((await fileState(TPL.old(t.id))) === 'here') await fs.unlink(TPL.old(t.id)).catch(() => {});
       if (thumb) await writeAtomic(TPL.thumb(t.id), toBuffer(thumb));
       else { try { await fs.unlink(TPL.thumb(t.id)); } catch (_) { /* none */ } }
       await libWrite();
@@ -629,8 +956,9 @@ async function tplOp(req, now) {
     case 'open': {
       const t = find(req.id);
       if (!t) throw new Error('That template is no longer in My templates.');
-      if (!(await ensureLocal(TPL.file(t.id)))) throw new Error('This template is still in iCloud and hasn’t downloaded yet. Check that your Mac is online, then try again.');
-      return { entry: await tplOut(t), ...(await fileForWindow(TPL.file(t.id))) };
+      const f = await tplFile(t.id);
+      if (!(await ensureLocal(f))) throw new Error('This template is still in iCloud and hasn’t downloaded yet. Check that your Mac is online, then try again.');
+      return { entry: await tplOut(t), ...(await fileForWindow(f)) };
     }
     case 'rename': {
       const t = find(req.id); if (!t) return null;
@@ -647,7 +975,7 @@ async function tplOp(req, now) {
     case 'delete': {
       const t = find(req.id); if (!t) return true;
       libIndex.templates = libIndex.templates.filter((x) => x.id !== t.id);
-      for (const f of [TPL.file(t.id), TPL.thumb(t.id)]) { try { await fs.unlink(f); } catch (_) { /* gone */ } }
+      for (const f of [TPL.file(t.id), TPL.old(t.id), TPL.thumb(t.id)]) { try { await fs.unlink(f); } catch (_) { /* gone */ } }
       await libWrite();
       return true;
     }
@@ -656,7 +984,7 @@ async function tplOp(req, now) {
 }
 
 /* ---------- where designs are kept: iCloud Drive › Oholio Designs ----------
-   A profile's designs folder holds its .oholi files and an Uploads folder; its "App Data" folder holds the
+   A profile's designs folder holds its .od files and an Uploads folder; its "App Data" folder holds the
    library index, thumbnails, templates and the uploads list. Moving the library moves all of it at once.
    On the same disk a move is a rename, so it's instant and never makes a second copy. */
 const ICLOUD_DRIVE = process.env.OHOLI_ICLOUD_DIR || (process.platform === 'win32' ? path.join(os.homedir(), 'iCloudDrive') : path.join(os.homedir(), 'Library', 'Mobile Documents', 'com~apple~CloudDocs'));
@@ -1130,7 +1458,7 @@ function usernameProblem(u, except = null) {
 }
 const passwordProblem = (pw) => (String(pw || '').length < 4 ? 'Use at least 4 characters for the password.' : null);
 async function setActiveProfile(p) {
-  await libQueue(async () => { activeProfile = p || null; libIndex = null; upIndex = null; });
+  await libQueue(async () => { activeProfile = p || null; libIndex = null; upIndex = null; watchFolders(); });
 }
 ipcMain.handle('profile', async (_e, req = {}) => {
   await profilesLoad();
@@ -1647,7 +1975,7 @@ async function openFromSystem(p) {
 }
 app.on('open-file', (e, p) => { e.preventDefault(); openFromSystem(p); });
 // Windows passes the file on the command line. A second copy hands it to the one already open, then quits.
-const OPENABLE = ['.oholi', '.ochre', '.ai', '.pdf', '.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.psd'];
+const OPENABLE = ['.od', '.oholi', '.ochre', '.ai', '.pdf', '.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.psd'];
 const fileArgs = (argv) => argv.slice(1).filter((a) => a && !a.startsWith('-') && OPENABLE.includes(path.extname(a).toLowerCase()) && fsSync.existsSync(a));
 let secondCopy = false;
 if (!isMac && app.isPackaged) {
@@ -1668,6 +1996,8 @@ app.whenReady().then(() => {
   buildMenu();
   if (secondCopy) return;
   createWindow();
+  // back from Finder: anything moved or renamed there shows up in Your designs
+  app.on('browser-window-focus', () => syncSoon(150));
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('window-all-closed', () => { if (!isMac) app.quit(); });

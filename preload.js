@@ -37,5 +37,6 @@ contextBridge.exposeInMainWorld('oholiNative', {
   viewState: (st) => ipcRenderer.send('view-state', st),
   onMenu: (cb) => ipcRenderer.on('menu', (_e, cmd) => cb(cmd)),
   onOpenPath: (cb) => ipcRenderer.on('open-path', (_e, file) => cb(file)),
+  onLibChanged: (cb) => ipcRenderer.on('lib-changed', (_e, m) => cb(m)),
   ready: () => ipcRenderer.send('renderer-ready'),
 });
