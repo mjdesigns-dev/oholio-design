@@ -1515,10 +1515,10 @@ UI.renderHome = function () {
 UI.renderHomeRail = function () {
   const rail = $('#homeRail');
   rail.innerHTML = '';
-  const nav = (id, label, ic) => el('button', { class: 'hr-item' + (UI.home.view === id || (id === 'all' && UI.home.view === 'folder') ? ' on' : ''), onclick: () => { UI.home.view = id; UI.home.folder = null; UI.home.query = ''; UI.renderHome(); }, html: `<span class="hr-ic">${icon(ic, 21)}</span><span>${label}</span>` });
+  const nav = (id, label, ic) => el('button', { class: 'hr-item' + (UI.home.view === id || (id === 'all' && UI.home.view === 'folder') ? ' on' : ''), title: label, 'aria-label': label, onclick: () => { UI.home.view = id; UI.home.folder = null; UI.home.query = ''; UI.renderHome(); }, html: `<span class="hr-ic">${icon(ic, 21)}</span><span class="hr-label">${label}</span>` });
   const projects = nav('all', 'Projects', 'projects');
   dropTarget(projects, null);
-  const create = el('button', { class: 'hr-create', title: 'Create a design', html: `<span class="hr-plus">${icon('plus', 22)}</span><span>Create</span>` });
+  const create = el('button', { class: 'hr-create', title: 'Create a design', 'aria-label': 'Create a design', html: `<span class="hr-plus">${icon('plus', 22)}</span><span class="hr-label">Create</span>` });
   create.addEventListener('click', () => UI.openCreateMenu(create));
   const dark = document.documentElement.dataset.resolvedTheme === 'dark';
   rail.append(
@@ -1527,8 +1527,8 @@ UI.renderHomeRail = function () {
     el('nav', { class: 'hr-nav' }, nav('home', 'Home', 'home'), projects, nav('templates', 'Templates', 'design')),
     el('div', { class: 'flex1' }),
     Profiles.current ? el('button', { class: 'hr-item hr-profile', title: `Signed in as ${Profiles.current.username}`, 'aria-label': 'Profile menu', onclick: (e) => UI.openProfileMenu(e.currentTarget) },
-      el('span', { class: 'hr-ic hr-avatar' }, avatar(Profiles.current, 'avatar-sm'), typeof Updates !== 'undefined' && Updates.found ? el('span', { class: 'update-dot', title: `Oholio Design ${Updates.found.version} is available` }) : null), el('span', { class: 'hr-pname' }, Profiles.current.username)) : null,
-    el('button', { class: 'hr-item hr-theme', title: dark ? 'Switch to light mode' : 'Switch to dark mode', 'aria-label': dark ? 'Switch to light mode' : 'Switch to dark mode', onclick: () => { applyTheme(dark ? 'light' : 'dark', true); UI.renderHomeRail(); }, html: `<span class="hr-ic">${icon(dark ? 'sun' : 'moon', 20)}</span><span>${dark ? 'Light' : 'Dark'}</span>` }));
+      el('span', { class: 'hr-ic hr-avatar' }, avatar(Profiles.current, 'avatar-sm'), typeof Updates !== 'undefined' && Updates.found ? el('span', { class: 'update-dot', title: `Oholio Design ${Updates.found.version} is available` }) : null), el('span', { class: 'hr-pname hr-label' }, Profiles.current.username)) : null,
+    el('button', { class: 'hr-item hr-theme', title: dark ? 'Switch to light mode' : 'Switch to dark mode', 'aria-label': dark ? 'Switch to light mode' : 'Switch to dark mode', onclick: () => { applyTheme(dark ? 'light' : 'dark', true); UI.renderHomeRail(); }, html: `<span class="hr-ic">${icon(dark ? 'sun' : 'moon', 20)}</span><span class="hr-label">${dark ? 'Light' : 'Dark'}</span>` }));
 };
 /* header: a big, quiet headline with search beside it, then (on Home) the scroller of sizes */
 UI.homeHero = function (back) {

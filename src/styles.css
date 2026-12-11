@@ -1408,3 +1408,37 @@ body.dragging-design .hs-folder, body.dragging-design .folder-card { border-styl
 .res-row .seg { flex: none; }
 .res-other { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; font-size: 12px; }
 .res-other-in { width: 82px; padding: 5px 8px; text-align: right; }
+
+/* ---------- home menu: round buttons ----------
+   Icon-only circles with a soft outline (the names show when you hover), the logo and + glowing, and a ring
+   around the page you're on. Colors are the app's own: the outline and ring are the text color, faded. */
+.home-shell { grid-template-columns: 78px minmax(0, 1fr); }
+.home-rail { gap: 0; padding: 18px 0 20px; }
+.mac-native .home-rail { padding-top: 44px; }
+.hr-label { display: none; }
+.hr-logo { padding: 0; margin: 0 0 24px; background: none; border-radius: 14px; transition: transform .15s; }
+.hr-logo:hover { background: none; transform: scale(1.04); }
+.hr-logo-img { width: 48px; filter: drop-shadow(0 6px 14px rgba(11, 132, 51, 0.42)) drop-shadow(0 0 20px rgba(20, 163, 68, 0.30)); }
+.hr-create { margin: 0 0 28px; gap: 0; border-radius: 50%; }
+.hr-plus { width: 46px; height: 46px; box-shadow: 0 0 22px 5px rgba(20, 163, 68, 0.30), 0 6px 14px rgba(11, 132, 51, 0.32); }
+:root[data-theme="dark"] .hr-plus { box-shadow: 0 0 26px 7px rgba(20, 163, 68, 0.34), 0 6px 14px rgba(0, 0, 0, 0.4); }
+.hr-nav { gap: 12px; }
+.hr-item { width: auto; padding: 0; gap: 0; border-radius: 50%; }
+.hr-ic, .hr-profile .hr-ic { width: 46px; height: 46px; border-radius: 50%;
+  background: color-mix(in srgb, var(--fg) 4%, transparent); border: 1px solid color-mix(in srgb, var(--fg) 11%, transparent);
+  transition: background .12s, border-color .12s, outline-color .15s; }
+.hr-item:hover .hr-ic { background: color-mix(in srgb, var(--fg) 8%, transparent); border-color: color-mix(in srgb, var(--fg) 16%, transparent); }
+.hr-item.on .hr-ic { background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: none;
+  outline: 2px solid color-mix(in srgb, var(--fg) 58%, transparent); outline-offset: 4px; }
+.hr-item.drop-on .hr-ic { background: var(--primary-soft); box-shadow: none; outline: 2px solid var(--primary); outline-offset: 4px; }
+.hr-item:focus-visible, .hr-create:focus-visible, .hr-logo:focus-visible { outline: none; }
+.hr-item:focus-visible .hr-ic, .hr-create:focus-visible .hr-plus { outline: 2px solid var(--primary); outline-offset: 4px; }
+.home-rail > .hr-item + .hr-item { margin-top: 12px; }
+.hr-profile .avatar-sm { width: 30px; height: 30px; }
+@media (max-width: 900px) {
+  .home-rail { gap: 10px; align-items: center; padding: 8px 12px; }
+  .hr-create { margin: 0 4px 0 0; }
+  .hr-nav { gap: 10px; }
+  .hr-ic, .hr-profile .hr-ic, .hr-plus { width: 40px; height: 40px; }
+  .home-rail > .hr-item + .hr-item { margin-top: 0; }
+}

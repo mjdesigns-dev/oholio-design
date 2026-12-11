@@ -192,6 +192,10 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.22.1
+
+- The menu on the left of the home screen has a new look: round buttons, with the logo and the **+** glowing and a ring around the page you're on. Hover over a button to see its name. Everything does what it did before.
+
 ## What's new in v0.22.0
 
 - **Pick the resolution (ppi) when you export.** PNG, JPG, WebP, Photoshop and PDF exports have a **Resolution** row: **Original**, **72**, **150**, **300** or **600** ppi, or type any number from 30 to 2400 in **Other**. Each artboard card shows the size in pixels it'll come out at, and the line underneath explains it (for example, 11.25 × 11.25 in at 300 ppi = 3,375 × 3,375 px).
