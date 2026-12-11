@@ -141,7 +141,7 @@ async function createResizedCopies(targets, { scale = true } = {}) {
       await saveDetachedDesign({ name: m.name, artboards: m.artboards, layers: m.layers, groups: m.groups, folder });
     }
     const first = made[0];
-    newDocument({ name: first.name, artboards: first.artboards, layers: first.layers, groups: first.groups });
+    newDocument({ name: first.name, artboards: first.artboards, layers: first.layers, groups: first.groups, place: false });
     if (first.grid) App.doc.grid = first.grid;
     App.libFolder = folder;
     Library.seq = 1;

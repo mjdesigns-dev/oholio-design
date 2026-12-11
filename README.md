@@ -192,6 +192,14 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.20.0
+
+- **Your designs show a preview in Finder.** A .oholi file's icon is now a picture of its first page, like a photo or a Keynote file, instead of a plain white page. The icon updates a few seconds after each save. Designs you made before this update get their preview the next time you open Oholio Design and its home screen shows Your designs.
+- **Choose where each new design is saved.** When you start a new design (a blank size, a template, or an Illustrator file, PDF or photo you open), Oholio Design asks for a name and a folder on your Mac. The design is saved there as one .oholi file, and it still shows in **Your designs** with all your other designs, wherever its folder is. There's no second copy to get out of step: Your designs points to the file in your folder. Click **Cancel** to save it in Oholio Designs as before.
+- **Move a design to another folder.** **File › Move To…**, or **Move File To…** in a design's **⋯** menu in Your designs, moves the file and keeps the design in Your designs. If you move or rename a file in Finder, its card says the file can't be found; **Find File…** in its **⋯** menu (or just opening the file again) links it back up.
+- Renaming a design you made in Oholio Design renames its file too, wherever it is, and **Duplicate** puts the copy in the same folder as the original.
+- Don't want to be asked? Turn off **Ask where to save each new design** in your profile picture › **Design storage…**.
+
 ## What's new in v0.19.1
 
 - **Nothing from an Illustrator file or PDF comes in as a frame any more.** A photo inside a clipping mask comes in as a plain photo: trimmed to what showed, and when the mask was a shape (a circle, a heart, a rounded corner) that shape becomes the photo's cutout, so it looks the same but won't catch other photos you drag over it. **Photo › Reset cutout** shows the whole photo again. Gradients that can't be rebuilt come in as plain pictures, and inside borders come in as the shape's own border. Designs you opened with an earlier version keep their frames; open the .ai again to get the new version.

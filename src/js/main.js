@@ -38,6 +38,10 @@ function runCommand(cmd) {
     case 'open': return IO.openDialog();
     case 'save': return IO.saveProject();
     case 'saveAs': return IO.saveCopyAs();
+    case 'moveTo':
+      if (!App.doc) return;
+      if (App.libId) return Library.relocate(App.libId);
+      App.placeAsk = true; return Library.askPlace();
     case 'saveTemplate': return App.tplEdit ? UI.saveTemplateNow() : UI.saveAsTemplate();
     case 'signOut': return Profiles.signOut();
     case 'flushAndClose': return flushAndClose();

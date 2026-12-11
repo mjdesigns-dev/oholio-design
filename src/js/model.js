@@ -805,17 +805,20 @@ function nameArtboards(abs, name) {
   if (!name || !abs) return;
   abs.forEach((a, i) => { a.name = abs.length > 1 ? `${name} ${i + 1}` : name; });
 }
-function newDocument({ name = 'Untitled design', width, height, background = '#ffffff', artboards, layers = [], groups = {}, active, dpi, abName }) {
+/* place: a brand-new design asks where to save it (placeHint: a folder or file to start the save box at);
+   docUid: the design's own id, kept in its file (so Your designs can follow it when it's moved in Finder) */
+function newDocument({ name = 'Untitled design', width, height, background = '#ffffff', artboards, layers = [], groups = {}, active, dpi, abName, place = true, placeHint = null, docUid = null }) {
   const abs = artboards || [makeArtboard({ name: abName || 'Artboard 1', w: width, h: height, background, dpi })];
   for (const a of abs) if (!Array.isArray(a.guides)) a.guides = [];
-  App.doc = { name, artboards: abs, active: active || abs[0].id };
+  App.doc = { name, artboards: abs, active: active || abs[0].id, uid: docUid || uid('doc') };
   App.layers = layers;
   for (const L of App.layers) if (!L.ab || !getAB(L.ab)) L.ab = abs[0].id;
   App.groups = groups;
   App.sel = [];
   App.editingTextId = null; App.crop = null; App.pen = null; App.direct = { id: null, nodes: [] };
   App.filePath = null;
-  App.libId = null; App.libFolder = null;
+  App.libId = null; App.libFolder = null; App.savePath = null;
+  App.placeAsk = !!place; App.placeHint = place ? placeHint : null;
   App.tplEdit = null; App.curve = null;
   if (typeof Library !== 'undefined') { clearTimeout(Library.timer); Library.seq = Library.savedSeq = 0; }
   App.artboardSelected = false;
@@ -824,4 +827,5 @@ function newDocument({ name = 'Untitled design', width, height, background = '#f
   UI.refreshTemplateMode?.();
   UI.refreshAll?.();
   fitView();
+  if (place && typeof Library !== 'undefined') setTimeout(() => Library.askPlace(), 120);
 }

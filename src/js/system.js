@@ -163,6 +163,9 @@ UI.openStorage = async function () {
     el('span', { class: 'store-ic', html: icon('folder', 20) }),
     el('div', {}, el('b', {}, 'Choose another folder…'), el('span', {}, 'Everything moves there together, and Oholio Design keeps working from the new place.'))));
   body.append(el('h3', { class: 'store-h' }, 'Move them'), opts);
+  // new designs: ask where each one is saved (a folder of your own; it still shows in Your designs)
+  const ask = el('input', { type: 'checkbox', checked: store.get('askPlace', true), onchange: () => store.set('askPlace', ask.checked) });
+  body.append(el('h3', { class: 'store-h' }, 'New designs'), el('label', { class: 'store-check' }, ask, el('span', {}, el('b', {}, 'Ask where to save each new design'), el('span', {}, 'Pick a folder on your Mac for each new design. Every design still shows in Your designs, wherever it’s saved. Turned off, new designs save in the folder above.'))));
   if (isMac && (info.inCloud || info.icloud)) body.append(icloudHelp());
   openModal({ title: 'Design storage', body, cls: 'modal-storage', actions: [{ label: 'Done', primary: true }] });
   DesignStore.info(true).then((i) => { size.textContent = `${i.count} design${i.count === 1 ? '' : 's'} · ${mb(i.bytes || 0)}`; }).catch(() => { size.textContent = ''; });

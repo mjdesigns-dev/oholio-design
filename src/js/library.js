@@ -15,7 +15,9 @@ const NativeLib = {
     if (r.big) return { entry: r.entry, project: await readProjectSource(pdfSourceFromPath(r.path, r.size)) };
     return { entry: r.entry, text: new TextDecoder().decode(r.data) };
   },
-  async register(path, name) { return this.call({ op: 'register', path, name }); },
+  async register(path, name, uid) { return this.call({ op: 'register', path, name, uid }); },
+  async relocate(id) { return this.call({ op: 'relocate', id }); },
+  async locate(id) { return this.call({ op: 'locate', id }); },
   async rename(id, name) { return this.call({ op: 'rename', id, name }); },
   async duplicate(id, name) { return this.call({ op: 'duplicate', id, name }); },
   async remove(id) { return this.call({ op: 'delete', id }); },
@@ -198,6 +200,8 @@ const Library = {
   /* write the open design to the library */
   async save({ quiet = true, force = false } = {}) {
     if (!App.doc || !this.backend || App.tplEdit) return null;
+    // a new design's save box is open: its first save goes where it says
+    if (this.placing) await this.placing;
     if (this.saving) { await this.saving; if (!force && !this.pending()) return this.entry(App.libId); }
     if (!force && !this.pending()) return this.entry(App.libId);
     clearTimeout(this.timer);
@@ -207,11 +211,12 @@ const Library = {
         const payload = this.backend.kind === 'native' ? await IO.projectPayload() : { json: IO.serialize() };
         const thumb = this.thumbCanvas();
         const meta = { w: App.doc.artboards[0].w, h: App.doc.artboards[0].h, pages: App.doc.artboards.length };
-        const o = { id: App.libId, name: App.doc.name, ...payload, meta, folder: App.libFolder || null };
+        const o = { id: App.libId, name: App.doc.name, ...payload, meta, folder: App.libFolder || null, uid: App.doc.uid || null };
+        if (!App.libId && App.savePath) o.path = App.savePath;
         if (this.backend.kind === 'native') o.thumb = await (await canvasToBlob(thumb, 'image/jpeg', 0.82)).arrayBuffer();
         else o.thumbURL = thumb.toDataURL('image/jpeg', 0.72);
         const e = await this.backend.save(o);
-        App.libId = e.id;
+        App.libId = e.id; App.savePath = null;
         if (e.path) App.filePath = e.path;
         this.savedSeq = seq;
         if (this.seq === seq) { App.dirty = false; if (isNative()) window.oholiNative.setDirty?.(false); }
@@ -253,7 +258,47 @@ const Library = {
   /* a project file opened from disk joins the library */
   async adoptFile(path, name) {
     if (!path || this.backend.kind !== 'native') { App.libId = null; this.seq++; return; }
-    try { const e = await this.backend.register(path, name); App.libId = e.id; App.libFolder = e.folder; await this.refresh(); } catch (err) { console.error(err); }
+    try { const e = await this.backend.register(path, name, App.doc?.uid); App.libId = e.id; App.libFolder = e.folder; await this.refresh(); } catch (err) { console.error(err); }
+  },
+  /* a brand-new design: where should it be saved? A folder on the Mac (it also shows in Your designs), or, if the
+     box is cancelled, Oholio Designs as before */
+  placing: null,
+  async askPlace() {
+    if (this.placing) { App.placeAsk = false; return; }   // one save box at a time; the open one is for this design
+    if (!App.placeAsk) return;
+    App.placeAsk = false;
+    if (!App.doc || App.libId || App.tplEdit || this.backend?.kind !== 'native' || typeof window.oholiNative?.designPlace !== 'function') return;
+    if (!store.get('askPlace', true)) return;   // turned off in Design storage
+    const job = window.oholiNative.designPlace({ name: App.doc.name, hint: App.placeHint || null }).catch((err) => { console.error(err); return null; });
+    this.placing = job;
+    let p = null;
+    try { p = await job; } finally { this.placing = null; }
+    if (!App.doc || App.libId || App.tplEdit) return;
+    if (p) {
+      App.savePath = p;
+      const parts = p.split(/[\\/]/), base = parts.pop().replace(/\.oholi$/i, ''), where = parts.pop() || '';
+      if (base && base !== App.doc.name) { App.doc.name = base; UI.refreshDocInfo?.(); }
+      const e = await this.save({ quiet: true, force: true });
+      if (e) toast(`Saved “${App.doc.name}” in ${where ? `“${where}”` : 'your folder'}. It’s in Your designs too.`, 'ok', 4200);
+    } else toast('This design will save in Your designs. To keep it in a folder of your own, choose File › Move To…', 'info', 5600);
+  },
+  /* Move To…: the design's file goes to a folder you pick; it stays in Your designs */
+  async relocate(id) {
+    if (!id || this.backend?.kind !== 'native') return;
+    if (id === App.libId) await this.flush();
+    try {
+      const e = await this.backend.relocate(id);
+      if (!e) return;
+      if (App.libId === id && e.path) App.filePath = e.path;
+      await this.refresh();
+      const where = (e.path || '').split(/[\\/]/).slice(-2, -1)[0];
+      if (where) toast(`“${e.name}” is saved in “${where}” now.`, 'ok');
+    } catch (err) { toast('Couldn’t move the design: ' + (err?.message || err), 'error', 6000); }
+  },
+  /* a design whose file was moved in Finder: find it again */
+  async locate(id) {
+    try { const e = await this.backend.locate(id); if (e) { await this.refresh(); toast(`Found “${e.name}”.`, 'ok'); } }
+    catch (err) { toast('Couldn’t use that file: ' + (err?.message || err), 'error', 6000); }
   },
   async rename(id, name) {
     name = String(name || '').trim(); if (!name) return;

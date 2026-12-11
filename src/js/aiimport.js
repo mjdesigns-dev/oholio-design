@@ -1342,7 +1342,7 @@ async function openVectorFile(input, name, path = null) {
   if (!r.pages.length) { toast(`“${name}” has no pages to open.`, 'error'); return false; }
   if ((await Library.flush({ leaving: true })) === false) return false;
   const layers = r.pages.flatMap((p) => p.layers), groups = Object.assign({}, ...r.pages.map((p) => p.groups));
-  newDocument({ name: base, artboards: r.pages.map((p) => p.ab), layers, groups, active: r.pages[0].ab.id });
+  newDocument({ name: base, artboards: r.pages.map((p) => p.ab), layers, groups, active: r.pages[0].ab.id, placeHint: path || input?.path || null });
   setSelection([], { expand: false });
   resetHistory('Open ' + (/\.ai$/i.test(name) ? 'Illustrator file' : 'PDF'));
   UI.hideHome(); UI.refreshAll(); fitView(r.pages.length > 1 ? 'all' : 'active');

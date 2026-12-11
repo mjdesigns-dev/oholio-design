@@ -1790,7 +1790,7 @@ function designCard(d) {
     el('button', { class: 'dc-thumb', title: d.missing ? 'This file was moved or deleted' : 'Open ' + d.name, onclick: (e) => {
       // while picking (or with Shift / ⌘), a click selects instead of opening
       if (UI.picked.size || e.shiftKey || e.metaKey || e.ctrlKey) { UI.togglePick(d.id, e.shiftKey); return; }
-      if (d.missing) toast('This design’s file was moved or deleted. Remove it from the list with ⋯.', 'error', 5000); else Library.openDesign(d.id);
+      if (d.missing) toast('This design’s file was moved or deleted. Find it again with ⋯ › Find File…, or remove it from the list.', 'error', 6000); else Library.openDesign(d.id);
     } }, thumb,
       open ? el('span', { class: 'dc-badge' }, 'Open now') : null),
     check,
@@ -1817,6 +1817,8 @@ UI.designMenu = function (x, y, d) {
     d.folder ? { label: 'Remove from folder', run: async () => { await Library.move([d.id], null); UI.renderHome(); } } : null,
     '-',
     Library.backend?.kind === 'native' && !d.missing ? { label: 'Show in Finder', run: () => Library.backend.reveal(d.id) } : null,
+    Library.backend?.kind === 'native' && !d.missing ? { label: 'Move File To…', run: async () => { await Library.relocate(d.id); UI.renderHome(); } } : null,
+    Library.backend?.kind === 'native' && d.missing ? { label: 'Find File…', run: async () => { await Library.locate(d.id); UI.renderHome(); } } : null,
     { label: d.missing ? 'Remove from list' : 'Delete', danger: true, run: async () => {
       const text = d.missing ? `“${d.name}” will be removed from Your designs.` : Library.backend?.kind === 'native' ? (d.owned ? `“${d.name}” will move to the Trash.` : `“${d.name}” will be removed from Your designs. The file itself stays where it is.`) : `“${d.name}” will be deleted from this browser.`;
       if (await confirmBox('Delete design?', text, 'Delete', true)) { await Library.remove(d.id); UI.renderHome(); toast('Deleted'); }

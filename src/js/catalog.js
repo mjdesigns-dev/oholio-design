@@ -460,7 +460,7 @@ function enterTemplateMode(te) {
 }
 UI.startTemplateBlank = async function (w, h, { cat = MINE, dpi, label } = {}) {
   if ((await Library.flush({ leaving: true })) === false) return;
-  newDocument({ width: w, height: h, background: '#ffffff', name: 'Untitled template', dpi });
+  newDocument({ width: w, height: h, background: '#ffffff', name: 'Untitled template', dpi, place: false });
   enterTemplateMode({ cat });
   toast(`Designing a new template${label ? ` (${label})` : ''}. Press Save Template when it’s ready.`, 'info', 4600);
 };

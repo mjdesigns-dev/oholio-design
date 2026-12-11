@@ -1397,3 +1397,8 @@ body.dragging-design .hs-folder, body.dragging-design .folder-card { border-styl
 .gp-pad { max-width: 100%; }
 .gp-pad-canvas { display: block; max-width: 100%; border-radius: 10px; cursor: copy; touch-action: none; box-shadow: inset 0 0 0 1px var(--line); }
 .gp-btns { flex-wrap: wrap; }
+
+.store-check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line, #e3e5ee); border-radius: 10px; cursor: pointer; }
+.store-check input { margin-top: 3px; }
+.store-check > span { display: flex; flex-direction: column; gap: 2px; }
+.store-check > span > span { color: var(--muted, #6b7185); font-size: 12.5px; line-height: 1.4; }

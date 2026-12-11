@@ -77,7 +77,7 @@ const IO = {
     Uploads.add(c, base, typed);
     if (!App.doc || UI.homeOpen()) {
       if ((await Library.flush({ leaving: true })) === false) return;
-      newDocument({ width: c.width, height: c.height, background: null, name: base });
+      newDocument({ width: c.width, height: c.height, background: null, name: base, placeHint: typeof path === 'string' ? path : null });
       const L = makeImageLayer(c, base, false);
       App.layers.push(L);
       setSelection([L.id], { expand: false });
@@ -170,7 +170,8 @@ const IO = {
         layers.push(L);
       }
       if (lib.abName) nameArtboards(doc.artboards, lib.abName);
-      newDocument({ name: lib.name || doc.name, artboards: doc.artboards, active: doc.active, layers, groups: data.groups || {} });
+      // a design from Your designs or a file keeps its place; one started from a template asks where to save it
+      newDocument({ name: lib.name || doc.name, artboards: doc.artboards, active: doc.active, layers, groups: data.groups || {}, place: !path && !lib.libId, docUid: doc.uid || null });
       App.filePath = path && path.endsWith('.' + PROJECT_EXT) ? path : null;
       App.libId = lib.libId || null; App.libFolder = lib.folder || null;
       Library.seq = Library.savedSeq = 0;
@@ -195,7 +196,8 @@ const IO = {
     const fname = safeName(App.doc.name) + '.' + PROJECT_EXT;
     if (isNative()) {
       const p = await IO.projectPayload();
-      const res = await window.oholiNative.saveFile({ defaultName: fname, path: null, filters: [{ name: 'Oholio Design project', extensions: [PROJECT_EXT] }], data: p.json, token: p.jsonToken });
+      const thumb = await (await canvasToBlob(Library.thumbCanvas(), 'image/jpeg', 0.85)).arrayBuffer();
+      const res = await window.oholiNative.saveFile({ defaultName: fname, path: null, filters: [{ name: 'Oholio Design project', extensions: [PROJECT_EXT] }], data: p.json, token: p.jsonToken, thumb });
       if (res) toast(`Saved a copy as ${res.path.split(/[\\/]/).pop()}`, 'ok');
       return;
     }

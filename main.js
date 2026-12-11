@@ -1,7 +1,7 @@
 // Oholio Design — Electron main process
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, session, net, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
@@ -88,6 +88,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
         { label: 'Save a Copy as File…', accelerator: 'Shift+CmdOrCtrl+S', click: send('saveAs') },
+        { label: 'Move To…', click: send('moveTo') },
         { label: 'Save as Template…', click: send('saveTemplate') },
         { label: 'Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
         { label: 'Export as PDF…', accelerator: 'Alt+CmdOrCtrl+P', click: send('exportPdf') },
@@ -199,7 +200,7 @@ ipcMain.handle('ai-native', async (_e, p) => {
   if (!aiNativeLib) aiNativeLib = require('./ainative.js');
   return aiNativeLib.readAiNative(p);
 });
-ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, data, token }) => {
+ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, data, token, thumb }) => {
   let target = knownPath;
   if (!target) {
     const res = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), defaultName || 'Untitled'), filters });
@@ -207,7 +208,7 @@ ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, 
     target = res.filePath;
   }
   if (token) await writeAtomicFrom(target, await takeUpload(token)); else await fs.writeFile(target, toBuffer(data));
-  if (PROJECT_EXTS.includes(path.extname(target))) app.addRecentDocument(target);
+  if (PROJECT_EXTS.includes(path.extname(target))) { app.addRecentDocument(target); if (thumb) designIcon({ path: target, id: null, updated: Date.now() }, thumb); }
   return { path: target };
 });
 ipcMain.handle('open-file', async (_e, { filters }) => {
@@ -358,6 +359,75 @@ async function writeThumb(id, thumb) {
   await fs.mkdir(path.dirname(LIB.thumb(id)), { recursive: true });
   await fs.writeFile(LIB.thumb(id), toBuffer(thumb));
 }
+/* ---- where a new design is saved: a place the person picks (it still shows in Your designs) ---- */
+const placedPaths = new Set();   // file paths picked in the save box, the only outside paths a save may create
+async function pickDesignPath({ name, hint, title, button } = {}) {
+  await libLoad();
+  let dir = null;
+  // next to the file it came from (an opened Illustrator file, say), else where the last one went, else Oholio Designs
+  for (const d of [hint && path.extname(hint) ? path.dirname(hint) : hint, libIndex.place, LIB.dir()]) {
+    if (!d) continue;
+    try { if ((await fs.stat(d)).isDirectory()) { dir = d; break; } } catch (_) { /* gone */ }
+  }
+  const res = await dialog.showSaveDialog(win, {
+    title: title || 'Save your new design',
+    message: 'Choose a folder for this design. It will also show in Your designs.',
+    buttonLabel: button || 'Save',
+    defaultPath: path.join(dir || LIB.dir(), safeFile(name) + '.oholi'),
+    filters: [{ name: 'Oholio Design', extensions: ['oholi'] }],
+    properties: ['createDirectory', 'showOverwriteConfirmation'],
+  });
+  if (res.canceled || !res.filePath) return null;
+  let p = res.filePath;
+  if (path.extname(p).toLowerCase() !== '.oholi') p += '.oholi';
+  libIndex.place = path.dirname(p);
+  return p;
+}
+ipcMain.handle('design-place', async (_e, o) => {
+  signedIn();
+  if (process.env.OHOLI_NO_PLACE) return null;   // automated tests
+  const p = await pickDesignPath(o || {});
+  if (p) placedPaths.add(p);
+  return p;
+});
+/* ---- design previews as Finder icons (Mac, see designicons.js) ---- */
+let icons = null;
+function designIcon(e, thumb = null) {
+  if (!isMac || !e?.path) return;
+  if (!icons) {
+    icons = require('./designicons.js').iconQueue({
+      nativeImage,
+      tempDir: () => app.getPath('temp'),
+      thumbFor: (j) => (j.id ? fs.readFile(LIB.thumb(j.id)).catch(() => null) : null),
+      onDone: (done) => libQueue(async () => {
+        if (!libIndex) return;
+        let n = 0;
+        for (const j of done) { const d = findEntry(j.id); if (d && d.path === j.file) { d.iconAt = j.stamp; n++; } }
+        if (n) await libWrite();
+      }).catch(() => {}),
+    });
+  }
+  icons.add({ file: e.path, id: e.id, stamp: e.updated || e.created || 1, thumb: thumb ? toBuffer(thumb) : null });
+}
+/* designs whose file hasn't got its preview icon yet (saved before, or by an older version) */
+async function designIconsCatchUp() {
+  if (!isMac) return;
+  for (const e of libIndex.designs) {
+    if (e.iconAt === (e.updated || e.created || 1)) continue;
+    if ((await fileState(e.path)) !== 'local') continue;
+    designIcon(e);
+  }
+}
+async function moveFile(from, to) {
+  if (from === to) return;
+  await fs.mkdir(path.dirname(to), { recursive: true });
+  try { await fs.rename(from, to); }
+  catch (err) {
+    if (err.code !== 'EXDEV') throw err;
+    await fs.copyFile(from, to);
+    await fs.unlink(from);
+  }
+}
 ipcMain.handle('lib', (_e, req) => libQueue(async () => {
   signedIn();
   await libLoad();
@@ -365,21 +435,31 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
   const now = Date.now();
   switch (op) {
     case 'list': {
+      designIconsCatchUp().catch(() => {});
       return { folders: libIndex.folders, designs: await Promise.all(libIndex.designs.map(entryOut)), templates: await Promise.all(libIndex.templates.map(tplOut)), catalog: libIndex.catalog, dir: LIB.dir() };
     }
     case 'save': {
       let e = req.id ? findEntry(req.id) : null;
       if (!e) {
-        await fs.mkdir(LIB.dir(), { recursive: true });
-        const p = await uniquePath(LIB.dir(), safeFile(req.name));
+        let p;
+        if (req.path && placedPaths.has(req.path)) {
+          // a new design saved where the person picked; a design already listed at that path is replaced by it
+          p = req.path; placedPaths.delete(p);
+          libIndex.designs = libIndex.designs.filter((d) => d.path !== p);
+        } else {
+          await fs.mkdir(LIB.dir(), { recursive: true });
+          p = await uniquePath(LIB.dir(), safeFile(req.name));
+        }
         e = { id: crypto.randomUUID(), name: req.name || 'Untitled design', path: p, folder: req.folder || null, created: now, owned: true };
         libIndex.designs.push(e);
       }
       await writeSaved(e.path, req);
       Object.assign(e, { name: req.name || e.name, updated: now, opened: now, w: req.meta?.w, h: req.meta?.h, pages: req.meta?.pages || 1 });
+      if (req.uid) e.uid = String(req.uid).slice(0, 80);
       await writeThumb(e.id, req.thumb);
       await libWrite();
       app.addRecentDocument(e.path);
+      designIcon(e, req.thumb);
       return entryOut(e);
     }
     case 'open': {
@@ -394,10 +474,16 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
       const p = String(req.path || '');
       if (!PROJECT_EXTS.includes(path.extname(p))) throw new Error('Not an Oholio Design project');
       let e = libIndex.designs.find((d) => d.path === p);
+      // the same design moved or renamed in Finder: its entry follows it
+      if (!e && req.uid) {
+        const same = libIndex.designs.find((d) => d.uid === req.uid);
+        if (same && (await fileState(same.path)) === 'missing') { same.path = p; e = same; }
+      }
       if (!e) {
         e = { id: crypto.randomUUID(), name: req.name || path.basename(p, path.extname(p)), path: p, folder: null, created: now, updated: now, owned: insideLib(p) };
         libIndex.designs.push(e);
       }
+      if (req.uid && !e.uid) e.uid = String(req.uid).slice(0, 80);
       e.opened = now;
       await libWrite();
       return entryOut(e);
@@ -405,7 +491,8 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
     case 'rename': {
       const e = findEntry(req.id); if (!e) return null;
       e.name = String(req.name || e.name).slice(0, 200);
-      if (e.owned && insideLib(e.path)) {
+      // a file Oholio Design made (in Oholio Designs or a folder picked for it) takes the new name too
+      if (e.owned) {
         const target = await uniquePath(path.dirname(e.path), safeFile(e.name), path.extname(e.path), e.path);
         if (target !== e.path) { try { await fs.rename(e.path, target); e.path = target; } catch (_) { /* keep the old file name */ } }
       }
@@ -414,15 +501,19 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
     }
     case 'duplicate': {
       const e = findEntry(req.id); if (!e) return null;
-      await fs.mkdir(LIB.dir(), { recursive: true });
+      // next to the original when Oholio Design made it, else in Oholio Designs
+      const dir = e.owned ? path.dirname(e.path) : LIB.dir();
+      await fs.mkdir(dir, { recursive: true });
       const name = req.name || e.name + ' copy';
-      const p = await uniquePath(LIB.dir(), safeFile(name));
+      const p = await uniquePath(dir, safeFile(name));
       await ensureLocal(e.path);
       await fs.copyFile(e.path, p);
       const d = { ...e, id: crypto.randomUUID(), name, path: p, created: now, updated: now, opened: 0, owned: true };
       libIndex.designs.push(d);
       try { await fs.copyFile(LIB.thumb(e.id), LIB.thumb(d.id)); } catch (_) { /* no thumbnail */ }
+      d.iconAt = 0;
       await libWrite();
+      designIcon(d);
       return entryOut(d);
     }
     case 'delete': {
@@ -450,6 +541,35 @@ ipcMain.handle('lib', (_e, req) => libQueue(async () => {
       if (req.action === 'delete') { libIndex.folders = libIndex.folders.filter((x) => x.id !== f.id); for (const d of libIndex.designs) if (d.folder === f.id) d.folder = null; }
       await libWrite();
       return f;
+    }
+    case 'relocate': {
+      // Move To…: the design's file moves to a folder the person picks (it stays in Your designs)
+      const e = findEntry(req.id);
+      if (!e) throw new Error('That design is no longer in your library.');
+      if (!(await ensureLocal(e.path))) throw new Error('This design is still in iCloud and hasn’t downloaded yet. Check that your Mac is online, then try again.');
+      const target = await pickDesignPath({ name: path.basename(e.path, path.extname(e.path)), hint: libIndex.place || path.dirname(e.path), title: `Move “${e.name}” to…`, button: 'Move' });
+      if (!target || target === e.path) return entryOut(e);
+      const other = libIndex.designs.find((d) => d.path === target && d.id !== e.id);
+      if (other) libIndex.designs = libIndex.designs.filter((d) => d !== other);
+      await moveFile(e.path, target);
+      e.path = target; e.owned = true; e.iconAt = 0;
+      await libWrite();
+      designIcon(e);
+      return entryOut(e);
+    }
+    case 'locate': {
+      // a design whose file was moved: point it at the file again
+      const e = findEntry(req.id);
+      if (!e) return null;
+      const res = await dialog.showOpenDialog(win, { title: `Find “${e.name}”`, buttonLabel: 'Choose', properties: ['openFile'], filters: [{ name: 'Oholio Design', extensions: ['oholi', 'ochre'] }] });
+      if (res.canceled || !res.filePaths.length) return null;
+      const p = res.filePaths[0];
+      const other = libIndex.designs.find((d) => d.path === p && d.id !== e.id);
+      if (other) libIndex.designs = libIndex.designs.filter((d) => d !== other);
+      e.path = p; e.iconAt = 0;
+      await libWrite();
+      designIcon(e);
+      return entryOut(e);
     }
     case 'reveal': {
       const e = req.id ? findEntry(req.id) : null;
