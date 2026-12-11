@@ -231,10 +231,10 @@ ipcMain.handle('choose-folder', async () => {
   const res = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Export Here' });
   return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
 });
-ipcMain.handle('write-file', async (_e, { dir, name, data }) => {
+ipcMain.handle('write-file', async (_e, { dir, name, data, token }) => {
   const safe = path.basename(String(name));
   const target = path.join(dir, safe);
-  await fs.writeFile(target, toBuffer(data));
+  if (token) await writeAtomicFrom(target, await takeUpload(token)); else await fs.writeFile(target, toBuffer(data));
   return { path: target };
 });
 ipcMain.on('set-dirty', (_e, d) => { dirty = !!d; win?.setDocumentEdited?.(dirty); });

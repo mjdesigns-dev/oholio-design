@@ -367,7 +367,7 @@ function makeFX(type, over = {}) {
 }
 /* Empty template frames keep their effects for later: they switch on when a photo is dropped in. */
 function activeFX(L) { return Array.isArray(L.fx) && !L.placeholder ? L.fx.filter((f) => f && f.on !== false && fxDef(f.type)) : []; }
-function fxCap(L) { return RENDER_EXPORT.on ? FX_CAP.export : L._fxDraft ? FX_CAP.draft : FX_CAP.stage; }
+function fxCap(L) { return RENDER_EXPORT.on ? (RENDER_EXPORT.fxCap || FX_CAP.export) : L._fxDraft ? FX_CAP.draft : FX_CAP.stage; }
 function keepAlphaIfAny(out, src) { return src.__alphaChecked ?? (src.__alphaChecked = hasAlphaPixels(src)) ? keepAlpha(out, src) : out; }
 /* Blurs on a shape soften its outline too (on a photo they stay inside its edges). */
 const SOFT_EDGE_FX = new Set(['gblur', 'motion', 'tilt']);

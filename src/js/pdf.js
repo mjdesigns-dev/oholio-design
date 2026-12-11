@@ -1,21 +1,15 @@
-/* Oholio Design — PDF export. One page per artboard at the artboard's print size.
-   Print quality: 300 ppi, lossless (Flate). Standard: 150 ppi, JPEG. No external libraries. */
+/* Oholio Design — PDF export. One page per artboard at the artboard's printed size, its picture at the ppi you
+   pick (see exportres.js). Best quality is lossless (Flate, with PNG's row filter so it packs small), drawn in
+   bands so big prints keep their full ppi; Smaller file is JPEG. No external libraries. */
 'use strict';
 
-const PDF_QUALITY = {
-  print: { ppi: 300, lossless: true, label: 'Print (300 ppi)' },
-  standard: { ppi: 150, lossless: false, jpeg: 0.9, label: 'Standard (150 ppi)' },
+const PDF_QUALITY = {   // the two older choices, as ppi and packing
+  print: { ppi: 300, lossless: true },
+  standard: { ppi: 150, lossless: false },
 };
-const PDF_MAX_SIDE = 9000;      // keep each page raster within a safe canvas size
 
 /* page size in points (1/72 in) from the artboard's pixels and resolution */
 function pdfPageSize(ab) { const k = 72 / abDPI(ab); return { w: ab.w * k, h: ab.h * k }; }
-function pdfRasterScale(ab, quality) {
-  const q = PDF_QUALITY[quality] || PDF_QUALITY.print;
-  let s = q.ppi / abDPI(ab);
-  s = Math.min(s, PDF_MAX_SIDE / Math.max(ab.w, ab.h));
-  return Math.max(0.05, s);
-}
 function inchesLabel(ab) {
   const d = abDPI(ab);
   const f = (v) => (Math.round(v * 100) / 100).toString();
@@ -32,8 +26,10 @@ async function deflateBytes(bytes) {
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 
-async function buildPDF(artboards, { quality = 'print', title = 'Oholio Design design' } = {}) {
-  const q = PDF_QUALITY[quality] || PDF_QUALITY.print;
+async function buildPDF(artboards, { quality, ppi, small, title = 'Oholio Design design', progress } = {}) {
+  const old = quality ? PDF_QUALITY[quality] || PDF_QUALITY.print : null;
+  if (ppi == null) ppi = old ? old.ppi : 300;
+  if (small == null) small = old ? !old.lossless : false;
   const enc = new TextEncoder();
   const parts = [];
   let length = 0;
@@ -47,30 +43,35 @@ async function buildPDF(artboards, { quality = 'print', title = 'Oholio Design d
   const pageObjs = [];
   RENDER_EXPORT.on = true;
   try {
-    for (const ab of artboards) {
-      const s = pdfRasterScale(ab, quality);
-      const raster = renderToCanvas(s, { abId: ab.id, transparent: false });
-      // flatten on white: paper has no transparency
-      const flat = newCanvas(raster.width, raster.height);
-      const fx = flat.getContext('2d', { willReadFrequently: true });
-      fx.fillStyle = '#ffffff'; fx.fillRect(0, 0, flat.width, flat.height);
-      fx.drawImage(raster, 0, 0);
-      let img, filter;
-      if (q.lossless) {
-        const d = fx.getImageData(0, 0, flat.width, flat.height).data;
-        const rgb = new Uint8Array(flat.width * flat.height * 3);
-        for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
-        img = await deflateBytes(rgb);
-        filter = '/FlateDecode';
-      }
-      if (!img) {
-        img = new Uint8Array(await (await canvasToBlob(flat, 'image/jpeg', q.jpeg || 0.95)).arrayBuffer());
-        filter = '/DCTDecode';
-      }
+    for (let n = 0; n < artboards.length; n++) {
+      const ab = artboards[n];
+      const z = exportSizeAB(ab, ppi, 'pdf');
+      const tell = (f) => progress?.((n + f) / artboards.length);
+      let img, filter, parms = '';
+      await withExportDetail(Math.max(z.W, z.H), async () => {
+        // Smaller file: JPEG of the whole page (when it fits in one picture; a bigger page is packed losslessly)
+        if (small && !needsBands(z.W, z.H)) {
+          const raster = renderToCanvas(z.s, { abId: ab.id, transparent: false });
+          const flat = newCanvas(raster.width, raster.height);
+          const fx = flat.getContext('2d');
+          fx.fillStyle = '#ffffff'; fx.fillRect(0, 0, flat.width, flat.height);   // paper has no transparency
+          fx.drawImage(raster, 0, 0);
+          raster.width = raster.height = 1;
+          const b = await canvasToBlob(flat, 'image/jpeg', 0.9);
+          flat.width = flat.height = 1;
+          if (b) { img = [new Uint8Array(await b.arrayBuffer())]; img.total = img[0].length; filter = '/DCTDecode'; }
+          tell(1);
+        }
+        if (!img) {
+          const r = await packedRows(ab, z.s, { alpha: false, white: true, progress: tell });
+          img = r.parts; img.total = r.total; filter = '/FlateDecode';
+          parms = ` /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns ${z.W} >>`;
+        }
+      });
       const size = pdfPageSize(ab);
       const ids = { page: next++, content: next++, image: next++ };
       pageIds.push(ids.page);
-      pageObjs.push({ ids, img, filter, pw: flat.width, ph: flat.height, size });
+      pageObjs.push({ ids, img, filter, parms, pw: z.W, ph: z.H, size });
       await nextFrame();
     }
   } finally { RENDER_EXPORT.on = false; }
@@ -86,8 +87,8 @@ async function buildPDF(artboards, { quality = 'print', title = 'Oholio Design d
     startObj(ids.content);
     push(`<< /Length ${enc.encode(stream).length} >>\nstream\n${stream}endstream\nendobj\n`);
     startObj(ids.image);
-    push(`<< /Type /XObject /Subtype /Image /Width ${P.pw} /Height ${P.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${P.filter} /Length ${P.img.length} >>\nstream\n`);
-    push(P.img);
+    push(`<< /Type /XObject /Subtype /Image /Width ${P.pw} /Height ${P.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${P.filter}${P.parms} /Length ${P.img.total} >>\nstream\n`);
+    for (const piece of P.img) push(piece);
     push('\nendstream\nendobj\n');
   }
   const infoId = next++;

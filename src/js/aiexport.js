@@ -193,12 +193,15 @@ function aiFxPad(L) {
   }
   return p;
 }
-/* how sharp pictures are: about twice the design size, more for big photos shown small, never huge */
-function aiRasterScale(L, base = 2) {
+/* how sharp pictures are: about twice the design size (Automatic), or the ppi picked when exporting; more for
+   big photos shown small; never huge */
+const AI_PICTURES = { base: 2, cap: 5000, most: 6 };
+function aiRasterScale(L, base = AI_PICTURES.base) {
   let s = base;
   if (L.type === 'image' && L.src) { const c = imgCrop(L); s = Math.max(s, Math.min(c.w / Math.max(1, L.w), c.h / Math.max(1, L.h))); }
   const bb = layerAABB(L);
-  return clamp(Math.min(s, 5000 / Math.max(1, bb.w + 40), 5000 / Math.max(1, bb.h + 40)), 0.5, 6);
+  const cap = AI_PICTURES.cap;
+  return clamp(Math.min(s, cap / Math.max(1, bb.w + 40), cap / Math.max(1, bb.h + 40)), 0.5, AI_PICTURES.most);
 }
 /* a whole layer as a picture (with `tweak` applied), placed where it sits on the page (page space, y down) */
 async function aiRasterLayer(P, L, tweak = {}, pad = aiFxPad(L)) {
@@ -209,7 +212,7 @@ async function aiRasterLayer(P, L, tweak = {}, pad = aiFxPad(L)) {
 }
 /* only what an effect adds (a shadow or glow): the layer with it, minus the layer without it */
 async function aiEffectOnly(P, L, without, pad = aiFxPad(L)) {
-  const s = Math.min(aiRasterScale(L), 2);
+  const s = Math.min(aiRasterScale(L), Math.max(2, AI_PICTURES.base));
   const A = psdRaster(L, { ab: P.ab, s }, {}, pad), B = psdRaster(L, { ab: P.ab, s }, without, pad);
   const x = A.canvas.getContext('2d');
   x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'destination-out';
@@ -724,7 +727,10 @@ async function aiLayerOps(P, FX, L) {
 }
 
 /* the whole artboard → an .ai file (Blob); `notes` lists what went in as pictures or outlines */
-async function buildAI(ab, { textMode = 'editable' } = {}) {
+async function buildAI(ab, { textMode = 'editable', ppi = 'auto' } = {}) {
+  // pictures (shadows, glows, photo filters) at the ppi picked, or about twice the design size
+  const pick = ppi && ppi !== 'auto' ? clamp(+ppi, PPI_MIN, PPI_MAX) / abDPI(ab) : 0;
+  Object.assign(AI_PICTURES, pick ? { base: pick, cap: 8000, most: Math.max(6, pick) } : { base: 2, cap: 5000, most: 6 });
   const W = new AIWriter();
   const catalog = W.reserve(), pages = W.reserve();
   const P = new AIPage(W, ab);

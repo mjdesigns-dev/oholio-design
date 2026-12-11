@@ -1257,7 +1257,9 @@ function reframe(nw, nh, scaleContent = true) {
 let _exportPick = null;   // the artboards last ticked, kept while the same design is open
 UI.openExport = function (layerOnly = false, format) {
   if (!App.doc) return;
-  const st = { format: 'png', scale: 1, quality: 92, transparent: false, which: 'current', pdfQuality: 'print', pdfMode: 'combined', psdText: 'editable', aiText: 'editable', ...store.get('export', {}) };
+  const st = { format: 'png', ppi: 'orig', quality: 92, transparent: false, which: 'current', pdfPpi: 300, pdfSmall: false, pdfMode: 'combined', psdText: 'editable', aiText: 'editable', aiPpi: 'auto', ...store.get('export', {}) };
+  // from before the ppi choice: PDF quality Standard was 150 ppi and smaller
+  if (st.pdfQuality && st.pdfPpiSet == null) { if (st.pdfQuality === 'standard') { st.pdfPpi = 150; st.pdfSmall = true; } st.pdfPpiSet = 1; }
   if (format) st.format = format;
   const abs = App.doc.artboards;
   const multiAb = abs.length > 1;
@@ -1275,13 +1277,35 @@ UI.openExport = function (layerOnly = false, format) {
   const trRow = el('label', { class: 'opt-check' }, tr, el('span', {}, 'Transparent background'));
   const lo = el('input', { type: 'checkbox', checked: layerOnly && !!L, disabled: !L });
   const loRow = el('label', { class: 'opt-check' }, lo, el('span', {}, L ? `Only the selected layer (${L.name})` : 'Only the selected layer'));
-  const scales = el('div', { class: 'seg' });
-  const scaleCtl = el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'Size')), scales, info);
+  /* Resolution: pixels per inch of the artboard's printed size (an artboard made in pixels counts as 96 ppi).
+     PNG, JPG, WebP and Photoshop share one choice; PDFs and Illustrator pictures keep their own. */
+  const resKey = () => (st.format === 'pdf' ? 'pdfPpi' : st.format === 'ai' ? 'aiPpi' : 'ppi');
+  const resSeg = el('div', { class: 'seg seg-res' });
+  const resOther = el('input', { type: 'number', class: 'text-input res-other-in', min: PPI_MIN, max: PPI_MAX, step: 1, placeholder: 'Other', 'aria-label': 'Other resolution in ppi' });
+  const resInfo = el('p', { class: 'help' });
+  const resLabel = el('label', {}, 'Resolution');
+  const scaleCtl = el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, resLabel),
+    el('div', { class: 'res-row' }, resSeg, el('label', { class: 'res-other' }, resOther, el('span', {}, 'ppi'))), resInfo, info);
+  let resFor = '';
+  const resButtons = () => {
+    const ai = st.format === 'ai';
+    const key = ai ? 'ai' : 'img';
+    if (resFor === key) return;
+    resFor = key;
+    resSeg.replaceChildren(...[ai ? 'auto' : 'orig', ...(ai ? EXPORT_PPI.slice(1) : EXPORT_PPI)].map((v) => el('button', {
+      class: 'seg-btn', 'data-v': v, onclick: () => { st[resKey()] = v; resOther.value = ''; update(); },
+    }, v === 'auto' ? 'Automatic' : v === 'orig' ? 'Original' : `${v}`)));
+  };
+  resOther.addEventListener('input', () => {
+    const v = Math.round(+resOther.value);
+    if (v >= PPI_MIN && v <= PPI_MAX) { st[resKey()] = v; update(); }
+  });
+  resOther.addEventListener('change', () => { const v = Math.round(+resOther.value); if (resOther.value && !(v >= PPI_MIN && v <= PPI_MAX)) { resOther.value = clamp(v || PPI_MIN, PPI_MIN, PPI_MAX); st[resKey()] = +resOther.value; update(); } });
   const preview = el('div', { class: 'export-preview' });
   const pdfSeg = el('div', { class: 'seg' });
   const pdfInfo = el('p', { class: 'help' });
-  const pdfCtl = el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'PDF quality')), pdfSeg, pdfInfo);
-  for (const [v, t] of [['print', 'Print · 300 ppi'], ['standard', 'Standard · 150 ppi']]) pdfSeg.append(el('button', { class: 'seg-btn', 'data-v': v, onclick: () => { st.pdfQuality = v; update(); } }, t));
+  const pdfCtl = el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'PDF file')), pdfSeg, pdfInfo);
+  for (const [v, t] of [['best', 'Best quality'], ['small', 'Smaller file']]) pdfSeg.append(el('button', { class: 'seg-btn', 'data-v': v, onclick: () => { st.pdfSmall = v === 'small'; update(); } }, t));
   const modeSeg = el('div', { class: 'seg' });
   const modeCtl = el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'PDF files')), modeSeg);
   const modeBtns = {};
@@ -1333,8 +1357,7 @@ UI.openExport = function (layerOnly = false, format) {
     const layer = lo.checked && !!L && !pdf && !psd && !ai && st.format !== 'svg';
     const n = chosen.size;
     $$('.seg-btn', fmt).forEach((b) => b.classList.toggle('on', b.dataset.v === st.format));
-    $$('.seg-btn', scales).forEach((b) => b.classList.toggle('on', +b.dataset.v === st.scale));
-    $$('.seg-btn', pdfSeg).forEach((b) => b.classList.toggle('on', b.dataset.v === st.pdfQuality));
+    $$('.seg-btn', pdfSeg).forEach((b) => b.classList.toggle('on', b.dataset.v === (st.pdfSmall ? 'small' : 'best')));
     $$('.seg-btn', modeSeg).forEach((b) => b.classList.toggle('on', b.dataset.v === st.pdfMode));
     $$('.seg-btn', psdSeg).forEach((b) => b.classList.toggle('on', b.dataset.v === st.psdText));
     psdCtl.hidden = !psd;
@@ -1351,23 +1374,53 @@ UI.openExport = function (layerOnly = false, format) {
     modeBtns.separate.textContent = `${n} separate PDF${n === 1 ? '' : 's'}`;
     qRow.hidden = st.format === 'png' || st.format === 'svg' || pdf || psd || ai;
     trRow.hidden = st.format === 'jpg' || st.format === 'svg' || pdf || psd || ai;
-    scaleCtl.hidden = st.format === 'svg' || pdf || ai;
+    scaleCtl.hidden = st.format === 'svg';
     loRow.hidden = st.format === 'svg' || pdf || psd || ai;
     pdfCtl.hidden = !pdf;
     modeCtl.hidden = !pdf || n < 2;
     abCtl.hidden = layer;
     all.checked = n === abs.length; all.indeterminate = n > 0 && n < abs.length;
     countLbl.textContent = multiAb ? `${n} of ${abs.length} selected` : '';
+    // resolution
+    resButtons();
+    const rk = resKey(), rv = st[rk];
+    const preset = (v) => v === 'orig' || v === 'auto' || EXPORT_PPI.includes(+v);
+    $$('.seg-btn', resSeg).forEach((b) => b.classList.toggle('on', String(b.dataset.v) === String(rv)));
+    if (!preset(rv) && document.activeElement !== resOther) resOther.value = rv;
+    if (preset(rv) && document.activeElement !== resOther) resOther.value = '';
+    resLabel.textContent = ai ? 'Picture resolution' : 'Resolution';
+    const firstAb = layer ? AB() : getAB([...chosen][0]) || AB();
+    const dpis = [...new Set((layer ? [AB()] : abs.filter((a) => chosen.has(a.id))).map(abDPI))];
+    const origBtn = resSeg.querySelector('[data-v="orig"]');
+    if (origBtn) origBtn.textContent = dpis.length === 1 ? `Original · ${dpis[0]}` : 'Original';
+    const sizeOf = (ab) => (layer ? (() => { const bb = layerAABB(L); return exportSize(bb.w, bb.h, abDPI(ab), rv, st.format); })() : exportSizeAB(ab, rv, st.format));
     for (const c of cards.values()) {
       c.card.classList.toggle('on', chosen.has(c.ab.id));
-      c.size.textContent = pdf || ai || st.format === 'svg' ? (pdf ? inchesLabel(c.ab) : `${c.ab.w} × ${c.ab.h}${ai ? ' pt' : ''}`) : `${Math.round(c.ab.w * st.scale)} × ${Math.round(c.ab.h * st.scale)} px`;
+      const z = exportSizeAB(c.ab, rv, st.format);
+      c.size.textContent = ai || st.format === 'svg' ? `${c.ab.w} × ${c.ab.h}${ai ? ' pt' : ''}` : pdf ? `${inchesLabel(c.ab)} · ${Math.round(z.ppi)} ppi` : `${z.W.toLocaleString()} × ${z.H.toLocaleString()} px`;
     }
     qv.textContent = q.value + '%'; setRangeFill(q);
-    const bb = layer ? layerAABB(L) : AB();
-    info.textContent = layer ? `${Math.round(bb.w * st.scale)} × ${Math.round(bb.h * st.scale)} px` : '';
-    info.hidden = !layer;
-    pdfInfo.textContent = (st.pdfQuality === 'print' ? 'Sharp and lossless, best for printing.' : 'Smaller files, good for email and screens.') +
-      ([...chosen].some((id) => abDPI(getAB(id)) === 96) ? ' Pages use each artboard’s print resolution; set one in the Artboard panel to change a page’s size.' : '');
+    const z = sizeOf(firstAb);
+    const inches = (w, h) => { const d = abDPI(firstAb); const f = (v) => (Math.round(v * 100) / 100).toString(); return `${f(w / d)} × ${f(h / d)} in`; };
+    const bb = layer ? layerAABB(L) : firstAb;
+    const px = `${z.W.toLocaleString()} × ${z.H.toLocaleString()} px`;
+    let t;
+    if (ai) {
+      t = rv === 'auto'
+        ? 'Shapes and text stay sharp vectors at any size. Shadows, glows and photo filters go in as pictures, about twice the design’s size; pick a ppi to make them sharper for print.'
+        : `Shapes and text stay sharp vectors at any size. Shadows, glows and photo filters go in as pictures at ${Math.round(+rv)} ppi.`;
+    } else {
+      t = (layer ? 'This layer: ' : n > 1 && !pdf ? `${firstAb.name}: ` : '') + `${inches(bb.w, bb.h)} at ${Math.round(z.ppi)} ppi = ${px}`;
+      // a design made in pixels counts as 96 ppi
+      t += !firstAb.dpi && Math.abs(z.s - 1) > 0.01 ? ` (${(Math.round(z.s * 10) / 10).toString()}× its ${Math.round(bb.w)} × ${Math.round(bb.h)} px design).` : '.';
+      if (z.capped) t += ` That’s the most a ${z.max.label} file can hold at this size, so it comes out at ${Math.round(z.ppi)} ppi instead of ${Math.round(z.want)}.` + (['jpg', 'webp', 'psd'].includes(st.format) ? ' PNG and PDF can go bigger.' : '');
+      else if (z.W * z.H > 150e6) t += ' A file this big takes a little while to make.';
+      if (['png', 'jpg', 'psd'].includes(st.format)) t += ' Printing apps will see it as ' + Math.round(z.ppi) + ' ppi.';
+    }
+    resInfo.textContent = t;
+    info.hidden = true;
+    pdfInfo.textContent = (st.pdfSmall ? 'Packed like a photo (JPEG): much smaller, good for email and screens.' : 'Lossless: every pixel exactly as designed. Best for printing.') +
+      ' Each page is its artboard’s printed size' + (dpis.includes(96) ? '; an artboard made in pixels prints at 96 ppi (set a print size in the Artboard panel to change it).' : '.');
     if (exportBtn) {
       exportBtn.disabled = !layer && !n;
       exportBtn.textContent = layer ? `Export ${ext()}` : !n ? 'Pick an artboard'
@@ -1376,11 +1429,10 @@ UI.openExport = function (layerOnly = false, format) {
     }
   };
   for (const [v, t] of [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WebP'], ['pdf', 'PDF'], ['svg', 'SVG'], ['psd', 'PSD'], ['ai', 'AI']]) fmt.append(el('button', { class: 'seg-btn', 'data-v': v, title: v === 'psd' ? 'Photoshop file with layers' : v === 'ai' ? 'Illustrator file with editable vectors and text' : undefined, onclick: () => { st.format = v; update(); } }, t));
-  for (const s of [0.5, 1, 2, 3]) scales.append(el('button', { class: 'seg-btn', 'data-v': s, onclick: () => { st.scale = s; update(); } }, s + '×'));
   q.addEventListener('input', () => { st.quality = +q.value; update(); });
   tr.addEventListener('change', () => { st.transparent = tr.checked; });
   lo.addEventListener('change', update);
-  body.append(el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'File type')), fmt), abCtl, modeCtl, pdfCtl, psdCtl, aiCtl, scaleCtl, qRow, trRow, loRow, preview);
+  body.append(el('div', { class: 'ctl' }, el('div', { class: 'ctl-top' }, el('label', {}, 'File type')), fmt), abCtl, modeCtl, scaleCtl, pdfCtl, psdCtl, aiCtl, qRow, trRow, loRow, preview);
   const wrap = openModal({
     title: 'Export', body, wide: true, cls: 'modal-export',
     actions: [{ label: 'Cancel' }, { label: 'Export', primary: true, onClick: async () => {
@@ -1389,7 +1441,7 @@ UI.openExport = function (layerOnly = false, format) {
       const ids = abs.filter((a) => chosen.has(a.id)).map((a) => a.id);   // in artboard order
       store.set('export', { ...st, which: ids.length === abs.length && multiAb ? 'all' : 'current' });
       _exportPick = { doc: App.doc, ids };
-      const files = await IO.exportImage({ format: st.format, scale: st.scale, quality: st.quality / 100, transparent: st.transparent, layerOnly: layer, ids, pdfQuality: st.pdfQuality, pdfMode: st.pdfMode, psdText: st.psdText, aiText: st.aiText });
+      const files = await IO.exportImage({ format: st.format, ppi: st.ppi, quality: st.quality / 100, transparent: st.transparent, layerOnly: layer, ids, pdfPpi: st.pdfPpi, pdfSmall: st.pdfSmall, pdfMode: st.pdfMode, psdText: st.psdText, aiText: st.aiText, aiPpi: st.aiPpi });
       if (!isNative() && files?.length === 1 && !['pdf', 'psd', 'ai'].includes(st.format)) {
         const url = URL.createObjectURL(files[0].blob);
         preview.replaceChildren(el('img', { src: url, alt: 'Exported image' }), el('p', { class: 'help' }, 'If the download didn’t start, right-click the image to copy or save it.'));

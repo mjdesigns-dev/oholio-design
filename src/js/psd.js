@@ -338,7 +338,8 @@ function psdLayersFor(L, P) {
 }
 
 /* the whole artboard → a PSD file (Blob); `notes` lists what had to go in as pixels */
-async function buildPSD(ab, { scale = 1, textMode = 'editable' } = {}) {
+async function buildPSD(ab, { scale = 1, ppi = 0, textMode = 'editable' } = {}) {
+  const res = Math.max(1, Math.round((ppi || abDPI(ab) * scale) * 100) / 100);   // the ppi Photoshop shows (Image › Image Size)
   const ag = await loadAgPsd();
   RENDER_EXPORT.on = true;
   try {
@@ -369,7 +370,7 @@ async function buildPSD(ab, { scale = 1, textMode = 'editable' } = {}) {
     }
     const psd = {
       width: composite.width, height: composite.height, children: top, canvas: composite,
-      imageResources: { resolutionInfo: { horizontalResolution: 72, horizontalResolutionUnit: 'PPI', widthUnit: 'Inches', verticalResolution: 72, verticalResolutionUnit: 'PPI', heightUnit: 'Inches' } },
+      imageResources: { resolutionInfo: { horizontalResolution: res, horizontalResolutionUnit: 'PPI', widthUnit: 'Inches', verticalResolution: res, verticalResolutionUnit: 'PPI', heightUnit: 'Inches' } },
     };
     const bytes = ag.writePsdUint8Array(psd, { generateThumbnail: true, trimImageData: true, noBackground: true });
     return { blob: new Blob([bytes], { type: 'image/vnd.adobe.photoshop' }), notes: [...P.baked] };

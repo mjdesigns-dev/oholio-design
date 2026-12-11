@@ -1402,3 +1402,9 @@ body.dragging-design .hs-folder, body.dragging-design .folder-card { border-styl
 .store-check input { margin-top: 3px; }
 .store-check > span { display: flex; flex-direction: column; gap: 2px; }
 .store-check > span > span { color: var(--muted, #6b7185); font-size: 12.5px; line-height: 1.4; }
+
+/* export resolution: presets, and any ppi typed in */
+.res-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.res-row .seg { flex: none; }
+.res-other { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; font-size: 12px; }
+.res-other-in { width: 82px; padding: 5px 8px; text-align: right; }

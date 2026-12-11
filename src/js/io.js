@@ -210,18 +210,30 @@ const IO = {
     RENDER_EXPORT.on = true;
     try { return await IO._renderExport(format, opts); } finally { RENDER_EXPORT.on = false; }
   },
-  async _renderExport(format, { abId, scale, quality, transparent, layerOnly }) {
+  /* ppi: what the file says its resolution is (PNG and JPG), so printing apps know its real size */
+  async _renderExport(format, { abId, scale, quality, transparent, layerOnly, ppi = 0, progress }) {
     if (format === 'svg') return new Blob([exportSVGString(abId)], { type: 'image/svg+xml' });
     const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[format];
-    let c = renderToCanvas(scale, { abId, transparent: transparent && format !== 'jpg', layerId: layerOnly ? App.selectedId : null });
-    if (format === 'jpg') {
-      const flat = newCanvas(c.width, c.height);
-      const x = flat.getContext('2d');
-      x.fillStyle = (getAB(abId) || AB()).background || '#ffffff'; x.fillRect(0, 0, flat.width, flat.height);
-      x.drawImage(c, 0, 0);
-      c = flat;
+    const ab = getAB(abId) || AB();
+    // a very big PNG is drawn in bands (it would be too big for one picture in memory)
+    if (format === 'png' && !layerOnly && needsBands(Math.round(ab.w * scale), Math.round(ab.h * scale))) {
+      return withExportDetail(Math.max(ab.w, ab.h) * scale, () => pngFromBands(ab, scale, { transparent, ppi, progress }));
     }
-    return canvasToBlob(c, type, quality);
+    return withExportDetail(Math.max(ab.w, ab.h) * scale, async () => {
+      let c = renderToCanvas(scale, { abId, transparent: transparent && format !== 'jpg', layerId: layerOnly ? App.selectedId : null });
+      if (format === 'jpg') {
+        const flat = newCanvas(c.width, c.height);
+        const x = flat.getContext('2d');
+        x.fillStyle = ab.background || '#ffffff'; x.fillRect(0, 0, flat.width, flat.height);
+        x.drawImage(c, 0, 0);
+        c.width = c.height = 1;
+        c = flat;
+      }
+      const blob = await canvasToBlob(c, type, quality);
+      c.width = c.height = 1;
+      if (!blob) throw new Error('That’s too big to make in one go. Try a lower resolution.');
+      return format === 'png' ? pngWithPPI(blob, ppi) : format === 'jpg' ? jpegWithPPI(blob, ppi) : blob;
+    });
   },
 
   /* which artboards an export covers: explicit ids (in artboard order), or 'all' / 'current' */
@@ -245,12 +257,13 @@ const IO = {
       if (files.length > 1) {
         const dir = await window.oholiNative.chooseFolder();
         if (!dir) return null;
-        for (const f of files) await window.oholiNative.writeFile(dir, f.name, await f.blob.arrayBuffer());
+        for (const f of files) await window.oholiNative.writeFile(dir, f.name, ...(await nativeFileData(f.blob)));
         toast(`Exported ${files.length} ${label}`, 'ok');
       } else {
         const f = files[0];
         const ext = f.name.split('.').pop();
-        const res = await window.oholiNative.saveFile({ defaultName: f.name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }], data: await f.blob.arrayBuffer() });
+        const [data, token] = await nativeFileData(f.blob);
+        const res = await window.oholiNative.saveFile({ defaultName: f.name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }], data, token });
         if (res) toast(`Exported ${res.path.split(/[\\/]/).pop()}`, 'ok');
       }
       return files;
@@ -259,23 +272,26 @@ const IO = {
     return files;
   },
 
-  async exportPDF({ ids, which = 'all', quality = 'print', mode = 'combined' }) {
+  async exportPDF({ ids, which = 'all', quality = 'print', ppi, small, mode = 'combined' }) {
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
     const abs = IO.exportArtboards(ids, which);
     if (!abs.length) return null;
     const separate = mode === 'separate' && abs.length > 1;
     const files = [];
-    busy(true, quality === 'print' ? 'Making a print-quality PDF…' : 'Making a PDF…'); await nextFrame();
+    if (ppi == null) { ppi = (PDF_QUALITY[quality] || PDF_QUALITY.print).ppi; small = !(PDF_QUALITY[quality] || PDF_QUALITY.print).lossless; }
+    const label = small ? 'Making a PDF' : 'Making a print-quality PDF';
+    const pct = (lead) => (f) => busy(true, `${lead}… ${Math.round(f * 100)}%`);
+    busy(true, label + '…'); await nextFrame();
     try {
       if (separate) {
         const names = IO.exportNames(abs, 'pdf');
         for (let i = 0; i < abs.length; i++) {
           busy(true, `Making PDF ${i + 1} of ${abs.length}…`); await nextFrame();
-          files.push({ blob: await buildPDF([abs[i]], { quality, title: `${App.doc.name} – ${abs[i].name}` }), name: names[i] });
+          files.push({ blob: await buildPDF([abs[i]], { ppi, small, title: `${App.doc.name} – ${abs[i].name}`, progress: pct(`Making PDF ${i + 1} of ${abs.length}`) }), name: names[i] });
         }
       } else {
-        const blob = await buildPDF(abs, { quality, title: App.doc.name });
+        const blob = await buildPDF(abs, { ppi, small, title: App.doc.name, progress: pct(label) });
         const name = safeName(App.doc.name) + (abs.length === 1 && App.doc.artboards.length > 1 ? '-' + safeName(abs[0].name) : '') + '.pdf';
         files.push({ blob, name });
       }
@@ -285,7 +301,7 @@ const IO = {
   },
 
   /* Photoshop: one PSD per artboard, with layers (see psd.js) */
-  async exportPSD({ ids, which = 'current', scale = 1, textMode = 'editable' }) {
+  async exportPSD({ ids, which = 'current', scale, ppi = 'orig', textMode = 'editable' }) {
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
     const abs = IO.exportArtboards(ids, which);
@@ -296,7 +312,8 @@ const IO = {
     try {
       for (let i = 0; i < abs.length; i++) {
         if (abs.length > 1) { busy(true, `Making Photoshop file ${i + 1} of ${abs.length}…`); await nextFrame(); }
-        const r = await buildPSD(abs[i], { scale, textMode });
+        const z = exportSizeAB(abs[i], ppi, 'psd');
+        const r = await withExportDetail(Math.max(z.W, z.H), () => buildPSD(abs[i], { scale: scale || z.s, ppi: scale ? abDPI(abs[i]) * scale : z.ppi, textMode }));
         r.notes.forEach((n) => notes.add(n));
         files.push({ blob: r.blob, name: names[i] });
       }
@@ -308,7 +325,7 @@ const IO = {
   },
 
   /* Illustrator: one .ai per artboard, vectors and text editable (see aiexport.js) */
-  async exportAI({ ids, which = 'current', textMode = 'editable' }) {
+  async exportAI({ ids, which = 'current', textMode = 'editable', ppi = 'auto' }) {
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
     const abs = IO.exportArtboards(ids, which);
@@ -319,7 +336,8 @@ const IO = {
     try {
       for (let i = 0; i < abs.length; i++) {
         if (abs.length > 1) { busy(true, `Making Illustrator file ${i + 1} of ${abs.length}…`); await nextFrame(); }
-        const r = await buildAI(abs[i], { textMode });
+        const pick = ppi && ppi !== 'auto' ? exportSizeAB(abs[i], ppi, 'pdf') : null;
+        const r = await withExportDetail(pick ? Math.max(pick.W, pick.H) : 0, () => buildAI(abs[i], { textMode, ppi }));
         r.notes.forEach((n) => notes.add(n));
         files.push({ blob: r.blob, name: names[i] });
       }
@@ -334,23 +352,35 @@ const IO = {
     return saved;
   },
 
-  async exportImage({ format = 'png', scale = 1, quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality = 'print', pdfMode = 'combined', psdText = 'editable', aiText = 'editable' }) {
+  /* ppi: the resolution for PNG, JPG, WebP and Photoshop ('orig' = each artboard's own; see exportres.js);
+     pdfPpi / pdfSmall for PDFs; aiPpi for the parts of an Illustrator file that go in as pictures.
+     scale (older callers): a plain multiple of the design size instead of a ppi. */
+  async exportImage({ format = 'png', scale, ppi = 'orig', quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality, pdfPpi, pdfSmall, pdfMode = 'combined', psdText = 'editable', aiText = 'editable', aiPpi = 'auto' }) {
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
-    if (format === 'pdf') return IO.exportPDF({ ids, which, quality: pdfQuality, mode: pdfMode });
-    if (format === 'psd') return IO.exportPSD({ ids, which, scale, textMode: psdText });
-    if (format === 'ai') return IO.exportAI({ ids, which, textMode: aiText });
+    if (format === 'pdf') return IO.exportPDF({ ids, which, quality: pdfQuality, ppi: pdfPpi, small: pdfSmall, mode: pdfMode });
+    if (format === 'psd') return IO.exportPSD({ ids, which, scale, ppi, textMode: psdText });
+    if (format === 'ai') return IO.exportAI({ ids, which, textMode: aiText, ppi: aiPpi });
     const abs = layerOnly ? [AB()] : IO.exportArtboards(ids, which);
     if (!abs.length) return null;
     const names = layerOnly ? [safeName(App.doc.name) + '-layer.' + format] : IO.exportNames(abs, format);
     const files = [];
-    if (abs.length > 2) { busy(true, `Exporting ${abs.length} artboards…`); await nextFrame(); }
+    const L = layerOnly ? getLayer(App.selectedId) : null;
+    const sizes = abs.map((ab) => {
+      if (scale) return { s: scale, ppi: abDPI(ab) * scale, W: Math.round(ab.w * scale), H: Math.round(ab.h * scale) };
+      if (L) { const bb = layerAABB(L); return exportSize(bb.w, bb.h, abDPI(ab), ppi, format); }
+      return exportSizeAB(ab, ppi, format);
+    });
+    const big = sizes.some((z) => z.W * z.H > 30e6);
+    if (abs.length > 2 || big) { busy(true, abs.length > 1 ? `Exporting ${abs.length} artboards…` : 'Exporting…'); await nextFrame(); }
     try {
       for (let i = 0; i < abs.length; i++) {
-        const blob = await IO.renderExport(format, { abId: abs[i].id, scale, quality, transparent, layerOnly });
+        const lead = abs.length > 1 ? `Exporting ${i + 1} of ${abs.length}` : 'Exporting';
+        const blob = await IO.renderExport(format, { abId: abs[i].id, scale: sizes[i].s, quality, transparent, layerOnly, ppi: sizes[i].ppi, progress: big ? (f) => busy(true, `${lead}… ${Math.round(f * 100)}%`) : null });
         files.push({ blob, name: names[i] });
       }
-    } finally { busy(false); }
+    } catch (err) { console.error(err); busy(false); toast('Couldn’t export: ' + (err?.message || err), 'error', 6000); return null; }
+    finally { busy(false); }
     return IO.saveFiles(files, 'files');
   },
 
@@ -430,6 +460,15 @@ function initIO() {
       addLayer(L, { index: App.layers.length }); commit('Paste text'); UI.selectionChanged();
     }
   });
+}
+
+/* an exported file for the desktop app: [data, null], or [null, token] for a big one sent in pieces */
+async function nativeFileData(blob) {
+  if (blob.size < 64 * 1024 * 1024) return [await blob.arrayBuffer(), null];
+  const N = window.oholiNative, id = await N.uploadBegin();
+  const STEP = 16 * 1024 * 1024;
+  for (let o = 0; o < blob.size; o += STEP) await N.uploadChunk(id, new Uint8Array(await blob.slice(o, o + STEP).arrayBuffer()));
+  return [null, id];
 }
 
 /* ---------- big designs ----------

@@ -192,6 +192,16 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.22.0
+
+- **Pick the resolution (ppi) when you export.** PNG, JPG, WebP, Photoshop and PDF exports have a **Resolution** row: **Original**, **72**, **150**, **300** or **600** ppi, or type any number from 30 to 2400 in **Other**. Each artboard card shows the size in pixels it'll come out at, and the line underneath explains it (for example, 11.25 × 11.25 in at 300 ppi = 3,375 × 3,375 px).
+- **How ppi works here:** an artboard set up in inches or feet has a printed size, so 300 ppi gives exactly 300 pixels per inch of it. An artboard set up in pixels counts as 96 ppi (a 1080 px post is 11.25 in), so 300 ppi makes it about 3× as many pixels across.
+- **Files say their ppi.** PNG, JPG and Photoshop files are marked with the ppi you picked, so printers and apps like Photoshop show the right physical size instead of guessing 72 ppi.
+- **Big prints keep their full sharpness.** PDFs used to cap each page at 9,000 pixels, which quietly lowered the resolution of posters and banners. PNGs and Best quality PDFs are now drawn a strip at a time, so a 24 × 18 in poster at 600 ppi (14,400 × 10,800 px) comes out at the full 600 ppi. If a file would be bigger than its type can hold, the export window says so and shows the ppi you'll get.
+- **PDF choices:** pick the resolution, then **Best quality** (lossless, for printing) or **Smaller file** (JPEG, for email). Your old Print / Standard choice carries over.
+- **Illustrator:** shapes and text are vectors and stay sharp at any size; **Picture resolution** sets how sharp shadows, glows and photo filters are (Automatic keeps them at about twice the design size, as before).
+- Grain, blurs and other effects are drawn at the size they're exported, so they stay crisp at high ppi too.
+
 ## What's new in v0.21.0
 
 - **Design files end in .od now.** New designs are saved as .od files. The first time this version opens, your design files from before (.oholi) are renamed to .od: the ones in Your designs, your templates, and other .oholi files in your folders. It's a rename only, so nothing inside them changes. Older .oholi files still open, and become .od when you open them.
