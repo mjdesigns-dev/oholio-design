@@ -111,17 +111,34 @@ function drawStage() {
   compCtx.setTransform(z * dpr, 0, 0, z * dpr, panX * dpr, panY * dpr);
   // text edited on the canvas stays drawn (the cursor goes over it); text in the floating box is hidden underneath
   const skip = App.editingTextId && !(typeof TextEd !== 'undefined' && TextEd.canvas) ? App.editingTextId : null;
-  for (const ab of App.doc.artboards) renderArtboard(compCtx, ab, { skipId: skip, stage: true });
+  if (App.opts.trimView) for (const ab of App.doc.artboards) renderArtboard(compCtx, ab, { skipId: skip, stage: true });
+  else {
+    // everything shows, even what's past an artboard's edges: all the artboards' paper first, then what's on them
+    for (const ab of App.doc.artboards) if (ab.background) { compCtx.fillStyle = ab.background; compCtx.fillRect(ab.x, ab.y, ab.w, ab.h); }
+    for (const ab of App.doc.artboards) renderArtboard(compCtx, ab, { skipId: skip, stage: true, noClip: true, noBg: true });
+  }
   ctx.drawImage(comp, 0, 0);
+  // with everything showing, a thin line keeps each artboard's edge in sight
+  if (!App.opts.trimView) {
+    ctx.save();
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.38)' : 'rgba(20,23,58,0.32)';
+    ctx.lineWidth = 1;
+    for (const ab of App.doc.artboards) {
+      const sx = Math.round((ab.x * z + panX) * dpr) + 0.5, sy = Math.round((ab.y * z + panY) * dpr) + 0.5;
+      ctx.strokeRect(sx, sy, Math.round(ab.w * z * dpr), Math.round(ab.h * z * dpr));
+    }
+    ctx.restore();
+  }
   drawOverlays(ctx);
 }
 
+/* an artboard and what's on it, trimmed to its edges (noClip: on the canvas with View off, nothing is trimmed) */
 function renderArtboard(ctx, ab, opts = {}) {
   ctx.save();
-  ctx.beginPath(); ctx.rect(ab.x, ab.y, ab.w, ab.h); ctx.clip();
+  if (!opts.noClip) { ctx.beginPath(); ctx.rect(ab.x, ab.y, ab.w, ab.h); ctx.clip(); }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  if (ab.background && !opts.transparent) { ctx.fillStyle = ab.background; ctx.fillRect(ab.x, ab.y, ab.w, ab.h); }
+  if (ab.background && !opts.transparent && !opts.noBg) { ctx.fillStyle = ab.background; ctx.fillRect(ab.x, ab.y, ab.w, ab.h); }
   for (const L of App.layers) {
     if (L.ab !== ab.id || !L.visible || L.id === opts.skipId) continue;
     // a photo being dragged into a frame fades back so the frame's preview reads

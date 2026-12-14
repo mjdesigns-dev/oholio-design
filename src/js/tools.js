@@ -130,8 +130,9 @@ function pickLayer(d, filter) {
   for (let i = App.layers.length - 1; i >= 0; i--) {
     const L = App.layers[i];
     if (!L.visible || (filter && !filter(L))) continue;
+    // trimmed (View on), what's past an artboard's edge can't be seen, so it can't be clicked either
     const ab = getAB(L.ab);
-    if (ab && (d.x < ab.x || d.x > ab.x + ab.w || d.y < ab.y || d.y > ab.y + ab.h)) continue;
+    if (App.opts.trimView && ab && (d.x < ab.x || d.x > ab.x + ab.w || d.y < ab.y || d.y > ab.y + ab.h)) continue;
     // tiny layers get a target about 18 pixels across, however far you're zoomed out
     const q = docToLocal(L, d.x, d.y);
     const ex = Math.max(L.type === 'shape' && L.shape === 'line' ? Math.max(pad, 8) : pad, (minBox - L.w) / 2);

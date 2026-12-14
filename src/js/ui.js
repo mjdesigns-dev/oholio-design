@@ -337,6 +337,26 @@ UI.buildDock = function (dock = $('#drawer .toolbar')) {
     b.addEventListener('contextmenu', (e) => { if (tools.length > 1) { e.preventDefault(); openFly(); } });
     dock.append(b);
   }
+  // View, at the bottom: on shows the trimmed view (only what's inside the artboards); off shows everything
+  App.opts.trimView = !!store.get('trimView', App.opts.trimView);
+  dock.append(el('div', { class: 'dock-spacer' }), el('button', { class: 'dock-btn dock-view', id: 'viewToggle', 'aria-pressed': 'false', onclick: () => UI.setTrimView(!App.opts.trimView) }));
+  UI.refreshViewToggle();
+};
+UI.setTrimView = function (on) {
+  App.opts.trimView = !!on;
+  store.set('trimView', App.opts.trimView);
+  UI.refreshViewToggle();
+  requestRender();
+};
+UI.refreshViewToggle = function () {
+  const b = $('#viewToggle');
+  if (!b) return;
+  const on = !!App.opts.trimView;
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('aria-label', 'View: trimmed');
+  b.title = on ? 'Trimmed view: showing only what’s inside the artboards. Click to show everything, even what goes past their edges.' : 'Showing everything, even what goes past the artboards’ edges. Click for the trimmed view: only what’s inside them, the way it exports.';
+  b.innerHTML = icon('trim', 20) + '<span class="dock-label">View</span>';
 };
 UI.openToolFlyout = function (anchor, tools) {
   const box = el('div', { class: 'flyout' });
@@ -344,7 +364,7 @@ UI.openToolFlyout = function (anchor, tools) {
   openPopover(anchor, box, { placement: 'right', cls: 'pop-fly' });
 };
 UI.refreshDock = function () {
-  for (const b of $$('#drawer .toolbar .dock-btn')) {
+  for (const b of $$('#drawer .toolbar .dock-btn[data-slot]')) {
     const slot = b.dataset.slot;
     const tools = TOOLS.filter((t) => t.slot === slot);
     const activeTool = tools.find((t) => t.id === App.tool);

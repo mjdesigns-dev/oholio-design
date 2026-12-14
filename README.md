@@ -192,6 +192,14 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.25.0
+
+- **View toggle.** At the bottom of the Tools panel there's a new **View** button.
+  - **Off (the default):** you see everything, including the parts of your elements that hang past the edge of an artboard. A thin line marks each artboard's edge, and you can click the outside parts to select and move them.
+  - **On (green):** the trimmed view. Everything is cut off at the artboard's edge, so you see exactly how the finished design looks.
+- Exports, previews and Finder thumbnails are always trimmed, whichever way View is set.
+- Oholio Design remembers your choice.
+
 ## What's new in v0.24.0
 
 - **Paste from Canva.** Copy something in Canva (⌘C, or Copy in its ⋯ menu), click into your design in Oholio Design, and press ⌘V. Each item comes in where it was on the Canva page:

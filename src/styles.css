@@ -1450,3 +1450,9 @@ body.dragging-design .hs-folder, body.dragging-design .folder-card { border-styl
 .cfm-what b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfm-what span { color: var(--muted); font-size: 12.5px; }
 .cfm-row .ctl { margin: 0; }
+
+/* View toggle at the bottom of the tools panel */
+.toolbar .dock-spacer { flex: 1 0 10px; }
+.toolbar .dock-view { margin-top: 4px; }
+.toolbar .dock-view::before { content: ''; position: absolute; top: -4px; left: 12px; right: 12px; height: 1px; background: var(--line); }
+.drawer.drawer-tools .toolbar { flex: 1 1 auto; min-height: 0; }

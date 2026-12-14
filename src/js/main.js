@@ -94,6 +94,7 @@ async function boot() {
   await Profiles.init();
   if (Profiles.current) await Profiles.activate(Profiles.current);
   else UI.showAuth();
+  App.opts.trimView = !!store.get('trimView', false);
   syncViewAids();
   if (isNative()) {
     window.oholiNative.onMenu?.((cmd) => runCommand(cmd));

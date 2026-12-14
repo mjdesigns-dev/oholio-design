@@ -66,6 +66,7 @@ const App = {
     pen: { stroke: '#14173a', strokeWidth: 4, fill: null },
     pencil: { stroke: '#0b8433', strokeWidth: 6, smoothing: 60 },
     snap: true,
+    trimView: false,   // View: off shows everything, even what's outside the artboards; on trims to them
   },
   dirty: false,
   filePath: null,
