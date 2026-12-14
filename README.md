@@ -192,6 +192,18 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.26.0
+
+- **Open Photoshop files.** In Finder, right-click a .psd file and choose **Open With › Oholio Design**, or drag it onto Oholio Design in the Dock. **File › Open…** and dragging onto the home screen work too. Photoshop stays the default app for .psd files; Oholio Design is offered as an option.
+  - **Text** comes in as text you can retype, with its font, size, weight, color, letter spacing, line spacing, alignment and rotation. Text boxes wrap at the same width. Text that mixes colors or fonts on a line comes in piece by piece, in the same spots, grouped. Drop shadow, Stroke and Outer Glow become text effects.
+  - **Shape layers** come in as vector shapes with their fill (color or gradient) and border. Rectangles, rounded rectangles and ellipses made with Photoshop's shape tools come in as Oholio shapes.
+  - **Pixel layers and smart objects** come in as pictures, with layer masks, clipping masks, and color and gradient overlays applied.
+  - **Folders** become groups, **Photoshop artboards** become artboards, and hidden layers stay hidden. Opacity, blend modes, drop shadows and outer glows carry over. A plain Background layer becomes the artboard's color.
+  - **Print files keep their size:** a 300 ppi file opens with its size in inches.
+  - Big files (hundreds of MB) are read in parts.
+  - If something can't come over exactly, a note says what. Adjustment layers (Levels, Curves and so on) are left out, as are some layer styles (bevels, inner shadows, satin). Warped or on-a-path text comes in as a picture. If a font isn't on your Mac, the note says which font was used instead.
+- **Drop a PSD onto a design** that's open to place it there as one group, sized to fit.
+
 ## What's new in v0.25.0
 
 - **View toggle.** At the bottom of the Tools panel there's a new **View** button.

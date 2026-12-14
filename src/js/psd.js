@@ -7,7 +7,8 @@
      · opacity, blend modes, hidden layers, the artboard color → the same in Photoshop
    Everything else (photo filters and adjustments, fades, erased areas, crops, Points gradients, curved or warped
    text) is drawn into the layer's pixels, so it looks the same but is edited as pixels.
-   The file is written by ag-psd (src/vendor/ag-psd.js, MIT), loaded the first time someone exports a PSD. */
+   The file is written by ag-psd (src/vendor/ag-psd.js, MIT), loaded the first time a PSD is exported or opened.
+   Opening PSDs is in psdimport.js. */
 'use strict';
 
 const PSD_BLEND = {
@@ -35,8 +36,8 @@ function loadAgPsd() {
     _agPsdLoad = new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = 'vendor/ag-psd.js';
-      s.onload = () => (window.agPsd ? resolve(window.agPsd) : reject(new Error('The Photoshop exporter didn’t start.')));
-      s.onerror = () => { _agPsdLoad = null; reject(new Error('The Photoshop exporter couldn’t be loaded.')); };
+      s.onload = () => (window.agPsd ? resolve(window.agPsd) : reject(new Error('Photoshop support didn’t start.')));
+      s.onerror = () => { _agPsdLoad = null; reject(new Error('Photoshop support couldn’t be loaded.')); };
       document.head.append(s);
     });
   }

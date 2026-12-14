@@ -41,6 +41,7 @@ const WEIGHT_NAMES = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regu
 
 const Fonts = {
   local: new Map(),       // family → { weights: Set, italic: bool }
+  ps: new Map(),          // PostScript name (how Photoshop names fonts) → { family, style }
   localState: 'idle',     // idle | loading | ready | denied | unsupported
   extra: [],              // families added at runtime (Satoshi when fetched)
 };
@@ -88,6 +89,7 @@ async function loadLocalFonts() {
     for (const f of faces) {
       const fam = f.family;
       if (!fam || fam.startsWith('.') || fam.startsWith('#')) continue;
+      if (f.postscriptName) { Fonts.ps.set(f.postscriptName, { family: fam, style: f.style }); Fonts.ps.set(f.postscriptName.toLowerCase(), { family: fam, style: f.style }); }
       const e = map.get(fam) || { weights: new Set(), italic: false };
       const italic = /italic|oblique/i.test(f.style);
       if (italic) e.italic = true; else e.weights.add(styleToWeight(f.style));

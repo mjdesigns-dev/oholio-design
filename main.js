@@ -166,10 +166,10 @@ const toBuffer = (data) => {
   if (data instanceof ArrayBuffer) return Buffer.from(new Uint8Array(data));
   return Buffer.from(data);
 };
-/* A file the window asked to open. Big Illustrator files and PDFs (they can be gigabytes) aren't read here: the
+/* A file the window asked to open. Big Illustrator files, PDFs and Photoshop files (they can be gigabytes) aren't read here: the
    window gets their name and size and reads just the parts it needs with read-file-range, so the whole file never
    has to fit through to the window or sit in memory at once. */
-const LAZY_EXTS = ['.ai', '.pdf', '.od', '.oholi', '.ochre', '.json'];
+const LAZY_EXTS = ['.ai', '.pdf', '.psd', '.od', '.oholi', '.ochre', '.json'];
 const LAZY_FROM = 32 * 1024 * 1024;            // bigger than this: read in parts
 const TOO_BIG = 200 * 1024 * 1024;             // pictures bigger than this can't be sent to the window in one go
 const openedPaths = new Set();                 // files the person picked, which the window may read parts of
