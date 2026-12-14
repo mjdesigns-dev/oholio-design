@@ -457,6 +457,13 @@ function initIO() {
     if (isTypingTarget(document.activeElement)) return;
     const cd = e.clipboardData;
     if (!cd) return;
+    // copied in Canva: its items, rebuilt (see canvapaste.js)
+    const html = cd.getData('text/html');
+    if (typeof CanvaPaste !== 'undefined' && CanvaPaste.is(html)) {
+      e.preventDefault();
+      if (!App.doc) { toast('Open or start a design first, then paste.', 'info'); return; }
+      try { if (await CanvaPaste.paste(html)) return; } catch (err) { console.error(err); toast('Couldn’t paste that from Canva: ' + (err?.message || err), 'error', 6000); return; }
+    }
     if (await IO.pasteImageFromItems(Array.from(cd.items || []))) { e.preventDefault(); return; }
     const text = cd.getData('text/plain');
     if (!App.doc) return;

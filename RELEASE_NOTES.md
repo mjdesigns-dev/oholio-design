@@ -1,6 +1,5 @@
-- Artboard sizes in pixels, inches or feet: pick the units in the Artboard panel; each artboard remembers them
-- New artboards keep the units and print resolution of the one you're on
-- A size tag while you draw or resize an artboard, snapping to ⅛ in or ¼ ft
-- Paste onto another artboard: copied layers land in the same spot on the artboard you're on
+- Paste from Canva: copy in Canva, press ⌘V in Oholio Design; text stays editable, shapes and lines come in as vectors, groups stay grouped
+- Photos and graphics from Canva come in as placeholders in the same spot (Canva doesn't share the picture itself)
+- Canva fonts are matched once and remembered
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

@@ -192,6 +192,16 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.24.0
+
+- **Paste from Canva.** Copy something in Canva (⌘C, or Copy in its ⋯ menu), click into your design in Oholio Design, and press ⌘V. Each item comes in where it was on the Canva page:
+  - **Text** stays editable, with its words, font, size, weight, italic, color, letter spacing, line spacing, capitals, alignment and rotation. A text box that mixes styles (like "Sunday **Service**") comes in as matching pieces, grouped.
+  - **Shapes** come in as vector shapes with Canva's exact outlines and colors; **lines** as lines, with their thickness.
+  - **Groups** stay grouped, and transparency carries over.
+  - **Photos and graphics:** Canva doesn't share the picture itself when you copy, only which one it was, so each one comes in as a photo placeholder of the same size and spot. Drop your picture onto it (download it from Canva first, or use your own).
+- **Canva fonts:** Canva names its fonts by code. The first time a font comes in that Oholio Design can't show, it asks which font it is, and remembers. Fonts you have installed on your Mac (like Kollektif or Arimo) are used directly.
+- On an artboard the same shape as the Canva page, everything lands at the same size and spot. On a print artboard, items keep their printed size.
+
 ## What's new in v0.23.0
 
 - **Artboard sizes in inches or feet.** With the Artboard tool (⇧O), the panel on the right has **Units: Pixels · Inches · Feet**. Width and height show and type in that unit, and each artboard remembers its unit, so a design you made in inches stays in inches. The top bar, the Design panel's artboard list, and each artboard's name on the canvas show its size the same way (for example 24 × 36 in).

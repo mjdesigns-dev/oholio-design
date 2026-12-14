@@ -1442,3 +1442,11 @@ body.dragging-design .hs-folder, body.dragging-design .folder-card { border-styl
   .hr-ic, .hr-profile .hr-ic, .hr-plus { width: 40px; height: 40px; }
   .home-rail > .hr-item + .hr-item { margin-top: 0; }
 }
+
+/* paste from Canva: match its fonts */
+.cfm { display: flex; flex-direction: column; gap: 12px; }
+.cfm-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px; align-items: end; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.cfm-what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cfm-what b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfm-what span { color: var(--muted); font-size: 12.5px; }
+.cfm-row .ctl { margin: 0; }
