@@ -643,9 +643,20 @@ function artboardDrag(e, d) {
     let x0 = a0.x, y0 = a0.y, x1 = a0.x + a0.w, y1 = a0.y + a0.h;
     if (h.ux < 0) x0 = Math.min(d.x, x1 - 16); if (h.ux > 0) x1 = Math.max(d.x, x0 + 16);
     if (h.uy < 0) y0 = Math.min(d.y, y1 - 16); if (h.uy > 0) y1 = Math.max(d.y, y0 + 16);
+    // in inches or feet, the size steps by ⅛ in or ¼ ft, so it lands on numbers you can read
+    const st = abSnapStep(ab);
+    if (st) {
+      const snap = (v) => Math.max(st, Math.round(v / st) * st);
+      if (h.ux < 0) x0 = x1 - snap(x1 - x0); else if (h.ux > 0) x1 = x0 + snap(x1 - x0);
+      if (h.uy < 0) y0 = y1 - snap(y1 - y0); else if (h.uy > 0) y1 = y0 + snap(y1 - y0);
+    }
     Object.assign(ab, { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) });
     UI.refreshDocInfo?.();
-  } else if (Drag.mode === 'abCreate') { App.marquee.x1 = d.x; App.marquee.y1 = d.y; }
+  } else if (Drag.mode === 'abCreate') {
+    const m = App.marquee, st = abSnapStep(AB());
+    m.x1 = d.x; m.y1 = d.y;
+    if (st) { const snap = (v) => Math.sign(v || 1) * Math.max(st, Math.round(Math.abs(v) / st) * st); m.x1 = m.x0 + snap(d.x - m.x0); m.y1 = m.y0 + snap(d.y - m.y0); }
+  }
   UI.syncProps?.();
   requestRender();
 }
@@ -660,11 +671,17 @@ function artboardUp() {
   }
   if (Drag.moved) commit(Drag.handle ? 'Resize artboard' : 'Move artboard');
 }
+/* a step the artboard's size snaps to while dragging: ⅛ inch, or ¼ foot (none in pixels) */
+function abSnapStep(a) {
+  const u = abUnit(a);
+  return u === 'in' ? abDPI(a) / 8 : u === 'ft' ? abDPI(a) * 3 : 0;
+}
+/* a new artboard is set up like the one you're on: same print resolution and units */
 function addArtboard(opts = {}) {
   const a = AB();
   const w = opts.w || a.w, h = opts.h || a.h;
   const spot = opts.x != null ? { x: opts.x, y: opts.y } : nextArtboardSpot(w, h);
-  const ab = makeArtboard({ name: `Artboard ${App.doc.artboards.length + 1}`, x: spot.x, y: spot.y, w, h, background: opts.background !== undefined ? opts.background : (a.background || '#ffffff') });
+  const ab = makeArtboard({ name: `Artboard ${App.doc.artboards.length + 1}`, x: spot.x, y: spot.y, w, h, background: opts.background !== undefined ? opts.background : (a.background || '#ffffff'), dpi: a.dpi || 0, unit: a.unit || (a.dpi ? abUnit(a) : null) });
   App.doc.artboards.push(ab);
   App.doc.active = ab.id;
   App.sel = []; App.artboardSelected = true;
@@ -676,7 +693,7 @@ function addArtboard(opts = {}) {
 function duplicateArtboard() {
   const a = AB();
   const spot = nextArtboardSpot(a.w, a.h);
-  const ab = makeArtboard({ name: a.name + ' copy', x: spot.x, y: spot.y, w: a.w, h: a.h, background: a.background });
+  const ab = makeArtboard({ name: a.name + ' copy', x: spot.x, y: spot.y, w: a.w, h: a.h, background: a.background, dpi: a.dpi || 0, unit: a.unit || (a.dpi ? abUnit(a) : null) });
   App.doc.artboards.push(ab);
   const dx = ab.x - a.x, dy = ab.y - a.y;
   const gmap = {};

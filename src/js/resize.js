@@ -104,14 +104,14 @@ function resizeArtboardContent(ab, nab, layers, groups) {
 }
 
 /* Build a resized copy of the open design (all artboards → w × h). */
-function buildResizedDesign(w, h, { scale = true, dpi } = {}) {
+function buildResizedDesign(w, h, { scale = true, dpi, unit } = {}) {
   const groups = JSON.parse(JSON.stringify(App.groups));
   const artboards = [];
   const layers = [];
   let x = 0;
   const gap = Math.max(80, Math.round(Math.min(w, h) * 0.12));
   for (const ab of App.doc.artboards) {
-    const nab = makeArtboard({ name: ab.name, x, y: 0, w, h, background: ab.background, dpi: dpi || ab.dpi || 0 });
+    const nab = makeArtboard({ name: ab.name, x, y: 0, w, h, background: ab.background, dpi: dpi || ab.dpi || 0, unit: unit || (dpi ? null : ab.unit) });
     nab.guides = (ab.guides || []).map((g) => ({ ...g, id: uid('gd'), pos: Math.round(g.pos * (g.axis === 'x' ? w / ab.w : h / ab.h) * 10) / 10 }));
     x += w + gap;
     artboards.push(nab);
@@ -135,7 +135,7 @@ async function createResizedCopies(targets, { scale = true } = {}) {
     // the original is saved first so it’s safe in Your designs
     await Library.save({ quiet: true, force: !App.libId || Library.pending() });
     const origName = App.doc.name, folder = App.libFolder;
-    const made = targets.map((t) => ({ ...buildResizedDesign(t.w, t.h, { scale, dpi: t.dpi }), name: `${origName} · ${t.label}` }));
+    const made = targets.map((t) => ({ ...buildResizedDesign(t.w, t.h, { scale, dpi: t.dpi, unit: t.unit }), name: `${origName} · ${t.label}` }));
     for (let i = 1; i < made.length; i++) {
       const m = made[i];
       await saveDetachedDesign({ name: m.name, artboards: m.artboards, layers: m.layers, groups: m.groups, folder });
@@ -177,11 +177,11 @@ UI.openReframe = function () {
     list.append(b);
   };
   for (const p of PRESETS) addRow(p);
-  const size = sizeInput({ w: A.w, h: A.h, dpi: A.dpi || 0, compact: true });
+  const size = sizeInput({ w: A.w, h: A.h, dpi: A.dpi || 0, unit: abUnit(A), compact: true });
   const addCustom = textButton('Add size', () => {
     const r = size.read();
     if (!r) { toast('Enter a width and height.', 'info'); return; }
-    addRow({ id: 'c' + r.w + 'x' + r.h + uid(''), label: r.label, w: r.w, h: r.h, dpi: r.dpi || undefined, note: r.unit === 'px' ? undefined : `${r.label} · ${r.w} × ${r.h} px` }, true);
+    addRow({ id: 'c' + r.w + 'x' + r.h + uid(''), label: r.label, w: r.w, h: r.h, dpi: r.dpi || undefined, unit: r.unit, note: r.unit === 'px' ? undefined : `${r.label} · ${r.w} × ${r.h} px` }, true);
     refresh();
   }, 'btn-small', 'plus');
   const scale = el('input', { type: 'checkbox', checked: true });

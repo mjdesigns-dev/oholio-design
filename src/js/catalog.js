@@ -147,7 +147,7 @@ UI.templateMenu = function (x, y, it) {
 };
 
 /* Using a personal template starts a new design; the template itself never changes. */
-async function openUserTemplate(t, { w, h, dpi, name } = {}) {
+async function openUserTemplate(t, { w, h, dpi, unit, name } = {}) {
   if ((await Library.flush({ leaving: true })) === false) return;
   let r;
   try { r = await Library.openTemplateText(t.id); }
@@ -156,7 +156,7 @@ async function openUserTemplate(t, { w, h, dpi, name } = {}) {
     await IO.loadProject(r.project || JSON.parse(r.text), null, { name: name || t.name, abName: name || null, quiet: true });
     const ab = App.doc.artboards[0];
     if (w && h && (ab.w !== w || ab.h !== h)) {
-      const m = buildResizedDesign(w, h, { scale: true, dpi });
+      const m = buildResizedDesign(w, h, { scale: true, dpi, unit });
       newDocument({ name: name || t.name, artboards: m.artboards, layers: m.layers, groups: m.groups });
       if (m.grid) App.doc.grid = m.grid;
     }
@@ -316,9 +316,9 @@ UI.chooseStart = function (p) {
     return null;
   };
   nameIn.addEventListener('input', () => { nameMsg.hidden = true; nameIn.classList.remove('bad'); });
-  const scratchGo = () => { const n = named(); if (!n) return; closeModal(); UI.startBlank(w, h, n, p.dpi, true); };
+  const scratchGo = () => { const n = named(); if (!n) return; closeModal(); UI.startBlank(w, h, n, p.dpi, true, p.unit); };
   nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); scratchGo(); } });
-  const pick = (it) => { const n = named(); if (!n) return; closeModal(); useItem(it, { w, h, dpi: p.dpi, name: n }); };
+  const pick = (it) => { const n = named(); if (!n) return; closeModal(); useItem(it, { w, h, dpi: p.dpi, unit: p.unit, name: n }); };
   const nameRow = el('label', { class: 'start-name' }, el('span', { class: 'start-name-label' }, 'Design name'), nameIn, nameMsg);
   const body = el('div', { class: 'start-pick' });
   const options = () => {
@@ -422,11 +422,11 @@ UI.openCreateTemplate = function ({ cat = MINE } = {}) {
   newName.addEventListener('input', () => { catMsg.hidden = true; });
   newName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); create(); } });
   const create = async () => {
-    let w, h, dpi, label;
+    let w, h, dpi, label, unit;
     if (st.custom) {
       const r = size.read();
       if (!r) { toast('Enter a width and height.', 'info'); size.focus(); return; }
-      ({ w, h } = r); dpi = r.dpi || undefined; label = r.unit === 'px' ? undefined : r.label;
+      ({ w, h, unit } = r); dpi = r.dpi || undefined; label = r.unit === 'px' ? undefined : r.label;
     } else if (st.size) ({ w, h, dpi, label } = st.size);
     else { toast('Pick a size first.', 'info'); return; }
     let catId = st.cat;
@@ -438,7 +438,7 @@ UI.openCreateTemplate = function ({ cat = MINE } = {}) {
       catId = (await Catalog.addCategory(name)).id;
     }
     closeModal();
-    UI.startTemplateBlank(w, h, { cat: catId, dpi, label });
+    UI.startTemplateBlank(w, h, { cat: catId, dpi, label, unit });
   };
   const body = el('div', { class: 'ct' },
     el('p', { class: 'modal-text' }, 'Pick a size and a category, then design your template.'),
@@ -458,9 +458,9 @@ function enterTemplateMode(te) {
   UI.refreshTemplateMode();
   UI.refreshDrawer?.();
 }
-UI.startTemplateBlank = async function (w, h, { cat = MINE, dpi, label } = {}) {
+UI.startTemplateBlank = async function (w, h, { cat = MINE, dpi, label, unit } = {}) {
   if ((await Library.flush({ leaving: true })) === false) return;
-  newDocument({ width: w, height: h, background: '#ffffff', name: 'Untitled template', dpi, place: false });
+  newDocument({ width: w, height: h, background: '#ffffff', name: 'Untitled template', dpi, unit, place: false });
   enterTemplateMode({ cat });
   toast(`Designing a new template${label ? ` (${label})` : ''}. Press Save Template when it’s ready.`, 'info', 4600);
 };

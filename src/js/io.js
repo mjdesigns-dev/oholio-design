@@ -3,6 +3,13 @@
 
 const CLIP_MARK = 'oholi-layers:';
 let LayerClipboard = null;
+/* copy layers, and the artboard they're on, so paste can put them in the same spot on another artboard */
+function copyLayers(Ls) {
+  const list = Ls.slice().sort((a, b) => layerIndex(a.id) - layerIndex(b.id));
+  LayerClipboard = list.map(cloneLayerState);
+  const src = list.length ? abOf(list[0]) : null;
+  LayerClipboard.from = src ? { ab: src.id, x: src.x, y: src.y, doc: App.doc?.uid || null } : null;
+}
 
 /* PNG data URLs are cached per canvas version, so autosave only re-encodes images that changed. */
 const _dataURLs = new WeakMap();
@@ -434,7 +441,7 @@ function initIO() {
     const at = dragDocPoint(e) || null;
     await IO.handleFiles(Array.from(e.dataTransfer.files), at);
   });
-  const copySel = () => { LayerClipboard = selectedLayers().sort((a, b) => layerIndex(a.id) - layerIndex(b.id)).map(cloneLayerState); };
+  const copySel = () => copyLayers(selectedLayers());
   document.addEventListener('copy', (e) => {
     if (isTypingTarget(document.activeElement) || !App.sel.length) return;
     copySel(); e.clipboardData.setData('text/plain', CLIP_MARK + App.sel.length); e.preventDefault();

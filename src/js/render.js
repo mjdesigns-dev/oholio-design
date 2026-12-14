@@ -831,6 +831,12 @@ function drawOverlays(ctx) {
     const active = ab.id === App.doc.active;
     ctx.fillStyle = active ? accent : (dark ? '#a3a6b4' : '#646776');
     if (App.doc.artboards.length > 1 || App.tool === 'artboard') ctx.fillText(ab.name, p.x, p.y - 6);
+    // with the Artboard tool, each one's size beside its name, in its units
+    if (App.tool === 'artboard') {
+      const nw = ctx.measureText(ab.name).width;
+      ctx.fillStyle = dark ? '#7f8294' : '#8a8d9a';
+      ctx.fillText(abSizeLabel(ab), p.x + nw + 8, p.y - 6);
+    }
   }
   const selAB = App.artboardSelected ? AB() : null;
   if (selAB) {
@@ -919,6 +925,13 @@ function drawOverlays(ctx) {
     ctx.fillStyle = rgba(accent, 0.08); ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
     ctx.strokeStyle = accent; ctx.lineWidth = 1; ctx.strokeRect(a.x + 0.5, a.y + 0.5, b.x - a.x, b.y - a.y);
   }
+  // the size of an artboard as you draw or resize it, in its units
+  if (App.tool === 'artboard' && typeof Drag !== 'undefined' && (Drag.mode === 'abResize' || (Drag.mode === 'abCreate' && m))) {
+    const ab = AB();
+    const box = Drag.mode === 'abCreate' ? { x: Math.min(m.x0, m.x1), y: Math.min(m.y0, m.y1), w: Math.abs(m.x1 - m.x0), h: Math.abs(m.y1 - m.y0) } : ab;
+    const p = docToScreen(box.x + box.w / 2, box.y + box.h);
+    sizeTag(ctx, abSizeLabel(ab, box.w, box.h), p.x, Math.min(p.y + 12, Stage.h - 30), accent);
+  }
   // brush cursor
   const P = Stage.pointer;
   if (P && P.inside && ['brush', 'eraser', 'restore'].includes(App.tool)) {
@@ -931,6 +944,18 @@ function drawOverlays(ctx) {
   ctx.restore();
 }
 
+/* a small rounded tag with a size in it, centered at x, top at y */
+function sizeTag(ctx, text, x, y, color) {
+  ctx.save();
+  ctx.font = '600 12px Satoshi, "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  const w = ctx.measureText(text).width + 16, h = 22;
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y, w, h, 6); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, x, y + h / 2 + 0.5);
+  ctx.restore();
+}
 /* the frame a dragged picture would fill, with the picture previewed in it */
 function drawDropFrame(ctx, accent) {
   const L = getLayer(App.dropFrame.id);

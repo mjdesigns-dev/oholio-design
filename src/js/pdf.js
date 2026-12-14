@@ -14,8 +14,8 @@ function inchesLabel(ab) {
   const d = abDPI(ab);
   const f = (v) => (Math.round(v * 100) / 100).toString();
   const wi = ab.w / d, hi = ab.h / d;
-  // banners and signs read better in feet
-  if (Math.max(wi, hi) >= 48) return `${f(wi / 12)} × ${f(hi / 12)} ft`;
+  // in the artboard's own unit; otherwise banners and signs read better in feet
+  if (ab.unit === 'ft' || (ab.unit !== 'in' && Math.max(wi, hi) >= 48)) return `${f(wi / 12)} × ${f(hi / 12)} ft`;
   return `${f(wi)} × ${f(hi)} in`;
 }
 

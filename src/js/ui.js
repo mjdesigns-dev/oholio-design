@@ -129,17 +129,35 @@ const Actions = {
   group() { if (groupSelection()) { commit('Group'); UI.selectionChanged(); } },
   ungroup() { if (ungroupSelection()) { commit('Ungroup'); UI.selectionChanged(); } else toast('Nothing grouped in the selection.'); },
   selectAll() { if (!App.doc) return; App.sel = layersOf(AB().id).filter((l) => l.visible && !l.locked).map((l) => l.id); UI.selectionChanged(); },
+  /* Paste goes on the artboard you're on. Copied from another artboard (or another design), it lands in the
+     same spot on this one, or in the middle if that spot is off its edges; on the same artboard, each paste
+     sits a little below and right of the last. */
   pasteLayers() {
     if (!LayerClipboard?.length) return;
+    const to = AB(), from = LayerClipboard.from;
+    const here = !from || (from.ab === to.id && (from.doc || null) === (App.doc.uid || null));
+    let dx = 24, dy = 24;
+    if (!here) {
+      dx = to.x - from.x; dy = to.y - from.y;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const L of LayerClipboard) { const b = layerAABB(L); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+      x0 += dx; x1 += dx; y0 += dy; y1 += dy;
+      const off = x1 <= to.x || x0 >= to.x + to.w || y1 <= to.y || y0 >= to.y + to.h;
+      if (off) { dx += to.x + to.w / 2 - (x0 + x1) / 2; dy += to.y + to.h / 2 - (y0 + y1) / 2; }
+    }
     const gmap = {};
     const ids = [];
     for (const src of LayerClipboard) {
       const D = cloneLayerState(src);
-      D.id = uid(); D.cx += 24; D.cy += 24; D.ab = AB().id;
+      D.id = uid(); D.cx += dx; D.cy += dy; D.ab = to.id;
       if (src.group) { if (!gmap[src.group]) { gmap[src.group] = uid('g'); App.groups[gmap[src.group]] = { name: 'Group', collapsed: false }; } D.group = gmap[src.group]; }
       App.layers.push(D); ids.push(D.id);
     }
-    LayerClipboard = LayerClipboard.map((l) => ({ ...cloneLayerState(l), cx: l.cx + 24, cy: l.cy + 24 }));
+    if (here) {
+      const keep = LayerClipboard.from;
+      LayerClipboard = LayerClipboard.map((l) => ({ ...cloneLayerState(l), cx: l.cx + 24, cy: l.cy + 24 }));
+      LayerClipboard.from = keep;
+    }
     cleanupGroups();
     setSelection(ids, { expand: false }); commit('Paste'); UI.selectionChanged();
   },
@@ -368,7 +386,7 @@ UI.refreshDocInfo = function () {
   if (!App.doc) return;
   if (document.activeElement !== $('#docName')) $('#docName').value = App.doc.name;
   const a = AB();
-  $('#docSize').textContent = `${a.w} × ${a.h}${App.doc.artboards.length > 1 ? ` · ${App.doc.artboards.length} artboards` : ''}`;
+  $('#docSize').textContent = `${abUnit(a) === 'px' ? `${a.w} × ${a.h}` : abSizeLabel(a)}${App.doc.artboards.length > 1 ? ` · ${App.doc.artboards.length} artboards` : ''}`;
   document.title = `${App.doc.name} · Oholio Design`;
   UI.refreshSaveState();
 };
@@ -521,10 +539,11 @@ function templateThumb(t, maxSide = 240) {
   c.className = 'tpl-canvas';
   return c;
 }
-async function openTemplate(t, { w, h, dpi, name, abName } = {}) {
+async function openTemplate(t, { w, h, dpi, unit, name, abName } = {}) {
   if ((await Library.flush({ leaving: true })) === false) return;
   const { ab, layers } = buildTemplateAt(t, w, h);
   if (dpi) ab.dpi = dpi;
+  if (dpi && (unit === 'in' || unit === 'ft')) ab.unit = unit;
   if (abName) ab.name = abName;
   newDocument({ name: name || t.name, artboards: [ab], layers });
   UI.hideHome();
@@ -540,7 +559,7 @@ function drawerDesign(body) {
   for (const ab of App.doc.artboards) {
     const thumb = renderToCanvas(1, { abId: ab.id, maxSide: 96 });
     list.append(el('button', { class: 'ab-row' + (ab.id === App.doc.active ? ' on' : ''), onclick: () => { selectArtboard(ab); fitView('active'); UI.refreshDrawer(); } },
-      el('span', { class: 'ab-thumb' }, thumb), el('span', { class: 'ab-meta' }, el('span', { class: 'ab-name' }, ab.name), el('span', { class: 'tpl-size' }, `${ab.w} × ${ab.h}`))));
+      el('span', { class: 'ab-thumb' }, thumb), el('span', { class: 'ab-meta' }, el('span', { class: 'ab-name' }, ab.name), el('span', { class: 'tpl-size' }, abUnit(ab) === 'px' ? `${ab.w} × ${ab.h}` : abSizeLabel(ab)))));
   }
   body.append(list, row(textButton('Add artboard', () => addArtboard(), 'btn-small', 'plus'), textButton('Duplicate', () => duplicateArtboard(), 'btn-small', 'duplicate')));
 }
@@ -656,7 +675,7 @@ function applyKitColor(c) {
 UI.refreshProps = function (force) {
   const Ls = selectedLayers();
   const L = Ls.length === 1 ? Ls[0] : null;
-  const key = !App.doc ? 'none' : Ls.length > 1 ? 'multi|' + App.sel.join(',') + '|' + Ls.map((l) => l.locked + l.type).join() : L ? `${L.id}|${L.type}|${L.effect?.type}|${L.fill?.type}|${L.shape}|${L.locked}|${!!L.mask}|${L.frame}|${L.placeholder}|${L.fade?.type}|${L.paths?.length}|${L.paths?.[0]?.fill?.type}|${L.paths?.every?.((p) => p.noFill)}|${(L.fx || []).map((f) => f.type + f.on).join()}|${L.shadow?.on}|${L.glow?.on}|${UI.photoTab}|${UI.openFX}|${UI.textTab}|${UI.shapeTab}|${L.type === 'text' ? textShapeKind(L) + (L.pathText?.shape || '') : ''}` : 'ab|' + AB().id + '|' + AB().background + '|' + AB().dpi;
+  const key = !App.doc ? 'none' : Ls.length > 1 ? 'multi|' + App.sel.join(',') + '|' + Ls.map((l) => l.locked + l.type).join() : L ? `${L.id}|${L.type}|${L.effect?.type}|${L.fill?.type}|${L.shape}|${L.locked}|${!!L.mask}|${L.frame}|${L.placeholder}|${L.fade?.type}|${L.paths?.length}|${L.paths?.[0]?.fill?.type}|${L.paths?.every?.((p) => p.noFill)}|${(L.fx || []).map((f) => f.type + f.on).join()}|${L.shadow?.on}|${L.glow?.on}|${UI.photoTab}|${UI.openFX}|${UI.textTab}|${UI.shapeTab}|${L.type === 'text' ? textShapeKind(L) + (L.pathText?.shape || '') : ''}` : 'ab|' + AB().id + '|' + AB().background + '|' + AB().dpi + '|' + abUnit(AB());
   if (!force && key === UI.propsKey) { UI.syncProps(); return; }
   UI.propsKey = key;
   const box = $('#props');
@@ -688,12 +707,25 @@ function buildArtboardProps(box) {
   box.append(el('div', { class: 'props-title' }, el('span', { class: 'props-kind' }, 'Artboard'), el('span', { class: 'props-name' }, A.name)));
   const name = el('input', { class: 'text-input', value: A.name, 'aria-label': 'Artboard name' });
   name.addEventListener('change', () => { A.name = name.value.trim() || A.name; commit('Rename artboard'); UI.refreshDrawer(); requestRender(); });
-  box.append(section('Artboard', name,
-    el('div', { class: 'grid2' },
-      numBox({ label: 'W', get: () => AB().w, set: (v) => reframe(Math.max(16, Math.round(v)), AB().h, false), commitLabel: 'Artboard size', min: 16, max: 12000 }),
-      numBox({ label: 'H', get: () => AB().h, set: (v) => reframe(AB().w, Math.max(16, Math.round(v)), false), commitLabel: 'Artboard size', min: 16, max: 12000 })),
-    selectField({ label: 'Print resolution', options: printResOptions(A), get: () => String(AB().dpi || 0), set: (v) => { const a = AB(); if (+v) a.dpi = +v; else delete a.dpi; }, commitLabel: 'Print resolution' }),
-    el('p', { class: 'help' }, `Prints at ${inchesLabel(A)}. PDF pages use this size.`),
+  const u = abUnit(A);
+  // width and height in the artboard's units (pixels, inches or feet)
+  const sizeBox = (dim) => {
+    const n = el('input', { type: 'number', class: 'num num-box', min: 0, 'aria-label': dim === 'w' ? 'Width' : 'Height' });
+    bind(() => {
+      if (document.activeElement === n) return;
+      const a = AB(), un = abUnit(a);
+      n.value = un === 'px' ? a[dim] : abNum(a[dim] / abUnitPx(a, un));
+      n.step = un === 'px' ? '1' : un === 'in' ? '0.25' : '0.5';
+    });
+    n.addEventListener('change', () => resizeArtboardTo(dim, parseFloat(n.value)));
+    return el('label', { class: 'numbox' }, el('span', {}, dim === 'w' ? 'W' : 'H'), n);
+  };
+  const units = segmented({ label: 'Units', options: [['px', 'Pixels'], ['in', 'Inches'], ['ft', 'Feet']], get: () => abUnit(AB()), set: (v) => setArtboardUnit(v), commitLabel: 'Artboard units', cls: 'seg-units' });
+  const pxLine = u === 'px' ? `Prints at ${inchesLabel(A)}. PDF pages use this size.` : `${abSizeLabel(A)} at ${abDPI(A)} ppi = ${A.w.toLocaleString()} × ${A.h.toLocaleString()} px. PDF pages use this size.`;
+  box.append(section('Artboard', name, units,
+    el('div', { class: 'grid2' }, sizeBox('w'), sizeBox('h')),
+    selectField({ label: 'Print resolution', options: printResOptions(A), get: () => String(AB().dpi || 0), set: (v) => setArtboardPPI(+v), commitLabel: 'Print resolution' }),
+    el('p', { class: 'help' }, pxLine),
     textButton('Resize for another format…', () => UI.openReframe(), 'btn-block', 'resize'),
     el('div', { class: 'btn-row-text' }, textButton('Add', () => addArtboard(), 'btn-small', 'plus'), textButton('Duplicate', () => duplicateArtboard(), 'btn-small', 'duplicate'), App.doc.artboards.length > 1 ? textButton('Delete', () => deleteArtboard(), 'btn-small', 'trash') : null)));
   box.append(section('Background',
@@ -704,6 +736,61 @@ function buildArtboardProps(box) {
     el('li', {}, 'Shift-click or drag across layers to select several, then ' + MOD + 'G to group.'),
     el('li', {}, 'Double-click a photo to crop it, a shape to edit its points.'),
     el('li', {}, textButton('Keyboard shortcuts', () => UI.openShortcuts(), 'btn-link')))));
+}
+/* ---- artboard sizes in pixels, inches or feet ----
+   Inches and feet are the artboard's printed size: its pixels ÷ its print resolution (ppi). */
+const AB_FIRST_PPI = { in: 300, ft: 100 };
+/* show and type the artboard's size in another unit. Inches or feet need a print resolution: an artboard made
+   for screens gets the one last used (300 ppi for inches, 100 for feet), and keeps its pixels. */
+function setArtboardUnit(u) {
+  const a = AB();
+  if (u !== 'px' && !a.dpi) a.dpi = +store.getRaw(u === 'ft' ? 'sizePpiFt' : 'sizePpiIn', AB_FIRST_PPI[u]) || AB_FIRST_PPI[u];
+  a.unit = u;
+  setTimeout(() => { UI.refreshProps(true); UI.refreshDocInfo(); requestRender(); }, 0);
+}
+/* the most ppi a print size can have and stay quick to work on (as when a design is made in inches or feet) */
+function printFitPPI(wi, hi, want) {
+  const most = Math.max(10, Math.floor(Math.min(SIZE_MAX_SIDE / Math.max(wi, hi), Math.sqrt(SIZE_MAX_AREA / Math.max(1, wi * hi)))));
+  return Math.min(want, most);
+}
+/* a new print resolution. In inches or feet, the printed size stays and the pixels (with everything on the
+   artboard) scale to match. In pixels, the pixels stay and the printed size changes. */
+function setArtboardPPI(ppi) {
+  const a = AB(), from = abDPI(a);
+  let to = ppi || 96;
+  if (abUnit(a) !== 'px' && to !== from) {
+    const wi = a.w / from, hi = a.h / from;
+    const fit = printFitPPI(wi, hi, to);
+    if (fit < to) { toast(`At ${abSizeLabel(a)} the most is ${fit} ppi, so it uses that.`, 'info', 5200); to = fit; }
+    const k = to / from;
+    reframe(Math.max(16, Math.round(a.w * k)), Math.max(16, Math.round(a.h * k)), true);
+  }
+  if (ppi || to !== 96) a.dpi = to; else delete a.dpi;
+  UI.refreshDocInfo();
+}
+/* the width or height typed in the artboard's units. What's on it stays centered, as before. A print size too
+   big for its resolution gets a lower one, so the artboard stays quick to work on. */
+function resizeArtboardTo(dim, v) {
+  const a = AB(), u = abUnit(a);
+  if (!(v > 0)) { UI.syncProps(); return; }
+  if (u === 'px') {
+    const px = clamp(Math.round(v), 16, SIZE_MAX_SIDE);
+    reframe(dim === 'w' ? px : a.w, dim === 'h' ? px : a.h, false);
+  } else {
+    const per = ABUNIT_INCHES[u], d = abDPI(a);
+    const wi = dim === 'w' ? v * per : a.w / d, hi = dim === 'h' ? v * per : a.h / d;
+    const fit = printFitPPI(wi, hi, d);
+    if (fit < d) {
+      const k = fit / d;
+      reframe(Math.max(16, Math.round(a.w * k)), Math.max(16, Math.round(a.h * k)), true);
+      a.dpi = fit;
+      toast(`At this size Oholio Design uses ${fit} ppi instead of ${d}, so it stays quick. ` + (fit >= 150 ? 'It still prints sharp.' : 'That’s plenty for a banner or sign seen from a few feet away.'), 'info', 6500);
+    }
+    const k = abDPI(a);
+    reframe(Math.max(16, Math.round(wi * k)), Math.max(16, Math.round(hi * k)), false);
+  }
+  commit('Artboard size');
+  requestRender(); UI.refreshProps(true); UI.refreshDocInfo();
 }
 function buildMultiProps(box, Ls) {
   const g = selectionGroup();
@@ -1151,7 +1238,7 @@ UI.showContextMenu = function (x, y, L) {
   const items = [
     !many && L.type === 'text' ? { label: 'Edit text', key: '↵', run: () => startTextEdit(L, true), disabled: L.locked } : null,
     !many && L.type === 'image' && !L.placeholder ? { label: 'Crop', key: 'C', run: () => startCrop(L), disabled: L.locked } : null,
-    { label: 'Copy', key: MOD + 'C', run: () => { LayerClipboard = selectedLayers().map(cloneLayerState); toast('Copied'); } },
+    { label: 'Copy', key: MOD + 'C', run: () => { copyLayers(selectedLayers()); toast('Copied'); } },
     { label: 'Duplicate', key: MOD + 'D', run: () => Actions.duplicate() },
     { label: 'Delete', key: '⌫', danger: true, run: () => Actions.remove() },
     '-',
@@ -1592,8 +1679,8 @@ const SIZE_PPI = [[300, '300 ppi (print)'], [200, '200 ppi'], [150, '150 ppi'], 
 const SIZE_MAX_SIDE = 12000, SIZE_MAX_AREA = 64e6;
 const fmtNum = (v) => String(Math.round(v * 100) / 100);
 const SIZE_START = { px: [1080, 1080], in: [8.5, 11], ft: [2, 6] };   // a fresh dialog starts here in each unit
-function sizeInput({ w = 1080, h = 1080, dpi = 0, fresh = false, compact = false } = {}) {
-  const st = { unit: store.getRaw('sizeUnit', 'px'), ppi: { in: +store.getRaw('sizePpiIn', 300) || 300, ft: +store.getRaw('sizePpiFt', 100) || 100 } };
+function sizeInput({ w = 1080, h = 1080, dpi = 0, unit = null, fresh = false, compact = false } = {}) {
+  const st = { unit: unit || store.getRaw('sizeUnit', 'px'), ppi: { in: +store.getRaw('sizePpiIn', 300) || 300, ft: +store.getRaw('sizePpiFt', 100) || 100 } };
   if (!['px', 'in', 'ft'].includes(st.unit)) st.unit = 'px';
   const perUnit = (u) => (u === 'ft' ? 12 : 1);            // inches in one unit
   const W = el('input', { type: 'number', class: 'num num-box', 'aria-label': 'Width' });
@@ -1673,7 +1760,7 @@ UI.openCustomSize = function () {
     actions: [{ label: 'Cancel' }, { label: 'Next', primary: true, onClick: () => {
       const r = size.read();
       if (!r) { toast('Enter a width and height.', 'info'); return false; }
-      setTimeout(() => UI.chooseStart({ id: 'custom', label: r.unit === 'px' ? 'Custom size' : r.label, w: r.w, h: r.h, dpi: r.dpi || undefined, note: r.label }), 30);
+      setTimeout(() => UI.chooseStart({ id: 'custom', label: r.unit === 'px' ? 'Custom size' : r.label, w: r.w, h: r.h, dpi: r.dpi || undefined, unit: r.unit, note: r.label }), 30);
     } }],
   });
   setTimeout(() => size.focus(), 40);
@@ -1920,9 +2007,9 @@ UI.renderLibraryView = function (main) {
   main.append(el('div', { id: 'libGrid' }, designGrid(sortDesigns(list), inFolder ? 'This folder is empty. Drag designs onto it in the sidebar, or use ⋯ › Move to.' : 'Designs you make are saved here automatically.')));
 };
 /* `named`: the name was typed for this design, so the artboard takes it too */
-UI.startBlank = async function (w, h, name, dpi, named = false) {
+UI.startBlank = async function (w, h, name, dpi, named = false, unit = null) {
   if ((await Library.flush({ leaving: true })) === false) return;
-  newDocument({ width: w, height: h, background: '#ffffff', name, dpi, abName: named ? name : null });
+  newDocument({ width: w, height: h, background: '#ffffff', name, dpi, unit, abName: named ? name : null });
   $('#home').hidden = true;
   setTool('move');
 };

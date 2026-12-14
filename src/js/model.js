@@ -81,13 +81,32 @@ Object.defineProperty(App, 'selectedId', {
 });
 
 /* ---------- artboards ---------- */
-function makeArtboard({ name = 'Artboard', x = 0, y = 0, w = 1080, h = 1080, background = '#ffffff', dpi = 0, guides = [] } = {}) {
+function makeArtboard({ name = 'Artboard', x = 0, y = 0, w = 1080, h = 1080, background = '#ffffff', dpi = 0, unit = null, guides = [] } = {}) {
   const a = { id: uid('ab'), name, x, y, w: Math.round(w), h: Math.round(h), background, guides };
   if (dpi) a.dpi = dpi;
+  if (unit === 'px' || unit === 'in' || unit === 'ft') a.unit = unit;
   return a;
 }
 /* print resolution: screen designs count as 96 pixels per inch */
 const abDPI = (a) => a?.dpi || 96;
+/* The unit an artboard's size is shown and typed in: the one it was set up in (px, in or ft). One with a print
+   size and no unit saved (made before units were kept) shows feet for banners (4 ft and up), inches otherwise. */
+function abUnit(a) {
+  if (a?.unit === 'px' || a?.unit === 'in' || a?.unit === 'ft') return a.unit;
+  if (!a?.dpi) return 'px';
+  return Math.max(a.w, a.h) / a.dpi >= 48 ? 'ft' : 'in';
+}
+const ABUNIT_INCHES = { in: 1, ft: 12 };
+/* pixels in one of the artboard's units (1 for pixels) */
+const abUnitPx = (a, u = abUnit(a)) => (u === 'px' ? 1 : abDPI(a) * ABUNIT_INCHES[u]);
+const abNum = (v) => String(Math.round(v * 100) / 100);
+/* "24 × 36 in", "2 × 6 ft" or "1080 × 1080 px" (for a size other than the artboard's own, pass w and h) */
+function abSizeLabel(a, w = a.w, h = a.h) {
+  const u = abUnit(a);
+  if (u === 'px') return `${Math.round(w)} × ${Math.round(h)} px`;
+  const k = abUnitPx(a, u);
+  return `${abNum(w / k)} × ${abNum(h / k)} ${u}`;
+}
 function AB() { if (!App.doc) return null; return App.doc.artboards.find((a) => a.id === App.doc.active) || App.doc.artboards[0]; }
 function getAB(id) { return App.doc?.artboards.find((a) => a.id === id) || null; }
 function abOf(L) { return getAB(L.ab) || AB(); }
@@ -807,8 +826,8 @@ function nameArtboards(abs, name) {
 }
 /* place: a brand-new design asks where to save it (placeHint: a folder or file to start the save box at);
    docUid: the design's own id, kept in its file (so Your designs can follow it when it's moved in Finder) */
-function newDocument({ name = 'Untitled design', width, height, background = '#ffffff', artboards, layers = [], groups = {}, active, dpi, abName, place = true, placeHint = null, docUid = null }) {
-  const abs = artboards || [makeArtboard({ name: abName || 'Artboard 1', w: width, h: height, background, dpi })];
+function newDocument({ name = 'Untitled design', width, height, background = '#ffffff', artboards, layers = [], groups = {}, active, dpi, unit, abName, place = true, placeHint = null, docUid = null }) {
+  const abs = artboards || [makeArtboard({ name: abName || 'Artboard 1', w: width, h: height, background, dpi, unit: dpi ? unit : null })];
   for (const a of abs) if (!Array.isArray(a.guides)) a.guides = [];
   App.doc = { name, artboards: abs, active: active || abs[0].id, uid: docUid || uid('doc') };
   App.layers = layers;

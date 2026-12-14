@@ -192,6 +192,14 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.23.0
+
+- **Artboard sizes in inches or feet.** With the Artboard tool (⇧O), the panel on the right has **Units: Pixels · Inches · Feet**. Width and height show and type in that unit, and each artboard remembers its unit, so a design you made in inches stays in inches. The top bar, the Design panel's artboard list, and each artboard's name on the canvas show its size the same way (for example 24 × 36 in).
+- **New artboards match the one you're on.** Add, Duplicate and drawing an artboard with the tool keep its units and print resolution (they used to become pixel artboards).
+- **Draw and resize in real units.** A tag under the artboard shows its size as you drag, and in inches or feet the size snaps to ⅛ in or ¼ ft.
+- **Print resolution keeps the printed size.** In inches or feet, changing the print resolution keeps the size (24 × 36 in stays 24 × 36 in) and scales the pixels and everything on the artboard to match. A size too big for its resolution gets a lower one automatically, with a note saying so.
+- **Paste onto another artboard.** Copy something, click another artboard (or its name), and paste: it lands in the same spot on that artboard, or in the middle if that spot is off its edges. It used to stay over the original artboard, so it didn't show. Pasting on the same artboard still puts each copy a little below and right of the last.
+
 ## What's new in v0.22.1
 
 - The menu on the left of the home screen has a new look: round buttons, with the logo and the **+** glowing and a ring around the page you're on. Hover over a button to see its name. Everything does what it did before.
