@@ -192,6 +192,17 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.28.0
+
+- **Tabs: several designs open at once.** Each design you open or start gets a tab in a row under the top bar, with a small picture of it. Click a tab to switch. Each design keeps its own undo history, selection and zoom, and is saved before you switch away from it.
+  - **+** at the end of the row starts a new design, opens a file, or opens one of your recent designs. The house button goes Home, where the open designs are listed at the top so you can go back to any of them.
+  - **Close a tab** with its **×**, **File › Close Tab** (⌘W), or a middle-click. The design is saved first. A template with unsaved changes asks before it closes.
+  - **Switch tabs** with **Control-Tab** (add Shift to go back), or **Window › Show Next Tab**.
+  - **Rename** a design by double-clicking its tab. **Drag** tabs to reorder them. Right-click a tab for Rename, Show in Finder, Close, and Close other tabs.
+  - Opening a design that's already open, from Your designs or from Finder, shows its tab rather than opening it twice.
+  - Editing a template no longer has to be finished first: start or open another design and the template stays open in its own tab.
+- **Exports start in the design's folder.** Export, Export as PDF, SVG, Illustrator and Photoshop, and **Save a Copy as File…** open the save box in the folder where the design's file is, so exports land next to it. You can still pick any other folder in the box. A design opened from a Photoshop, Illustrator or InDesign file starts in that file's folder. A design not saved anywhere yet starts where you last exported.
+
 ## What's new in v0.27.0
 
 - **Open InDesign files.** In Finder, right-click an .idml or .indd file and choose **Open With › Oholio Design**, or use **File › Open…**, or drag it onto the home screen. InDesign stays the default app for these files.

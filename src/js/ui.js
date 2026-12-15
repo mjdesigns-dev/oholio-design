@@ -264,7 +264,7 @@ function initUI() {
   $('#panelsBtn').addEventListener('click', () => $('#app').classList.toggle('show-inspector'));
   $('#themeBtn').addEventListener('click', () => applyTheme(document.documentElement.dataset.resolvedTheme === 'dark' ? 'light' : 'dark', true));
   const dn = $('#docName');
-  dn.addEventListener('change', () => { if (App.doc) { App.doc.name = dn.value.trim() || 'Untitled design'; commit('Rename design'); UI.refreshDocInfo(); } });
+  dn.addEventListener('change', () => UI.renameDesign(dn.value));
   $('#saveState').addEventListener('click', () => IO.saveProject());
   dn.addEventListener('keydown', (e) => { if (e.key === 'Enter') dn.blur(); });
   if (isMac && isNative()) document.documentElement.classList.add('mac-native');
@@ -402,7 +402,15 @@ UI.refreshHistory = function () {
   const u = History.stack[History.index];
   $('#undoBtn').title = History.index > 0 ? `Undo ${u?.label || ''} (${MOD}Z)` : 'Undo';
 };
+/* the open design gets a new name (its tab, or the name box) */
+UI.renameDesign = function (v) {
+  if (!App.doc) return;
+  App.doc.name = String(v || '').trim() || 'Untitled design';
+  commit('Rename design');
+  UI.refreshDocInfo();
+};
 UI.refreshDocInfo = function () {
+  Tabs.render();
   if (!App.doc) return;
   if (document.activeElement !== $('#docName')) $('#docName').value = App.doc.name;
   const a = AB();
@@ -1231,8 +1239,9 @@ function showMenu(x, y, items) {
     if (!it) continue;
     if (it.heading) { m.append(el('div', { class: 'ctx-head' }, it.heading)); lastSep = false; continue; }
     lastSep = false;
-    m.append(el('button', { class: 'ctx-item' + (it.danger ? ' danger' : '') + (checks ? ' has-check' : ''), role: 'checked' in it ? 'menuitemcheckbox' : 'menuitem', 'aria-checked': 'checked' in it ? String(!!it.checked) : null, disabled: it.disabled, onclick: () => { closeContextMenu(); it.run(); } },
-      checks ? el('span', { class: 'ctx-check', html: it.checked ? icon('check', 14) : '' }) : null, el('span', { class: 'ctx-label' }, it.label), it.badge ? el('span', { class: 'ctx-badge', 'aria-hidden': 'true' }) : null, it.key ? el('kbd', {}, it.key) : null));
+    const lead = 'thumb' in it ? el('span', { class: 'ctx-thumb' }, it.thumb ? el('img', { src: it.thumb, alt: '', draggable: 'false' }) : null) : it.icon ? el('span', { class: 'ctx-ic', html: icon(it.icon, 16) }) : null;
+    m.append(el('button', { class: 'ctx-item' + (it.danger ? ' danger' : '') + (checks ? ' has-check' : '') + (lead ? ' has-lead' : ''), role: 'checked' in it ? 'menuitemcheckbox' : 'menuitem', 'aria-checked': 'checked' in it ? String(!!it.checked) : null, disabled: it.disabled, onclick: () => { closeContextMenu(); it.run(); } },
+      checks ? el('span', { class: 'ctx-check', html: it.checked ? icon('check', 14) : '' }) : null, lead, el('span', { class: 'ctx-label' }, it.label), it.badge ? el('span', { class: 'ctx-badge', 'aria-hidden': 'true' }) : null, it.key ? el('kbd', {}, it.key) : null));
   }
   if (m.lastChild?.classList.contains('ctx-sep')) m.lastChild.remove();
   m.hidden = false;
@@ -1567,6 +1576,7 @@ UI.openShortcuts = function () {
     ['Brush size', '[  ]'], ['Undo / Redo', `${MOD}Z / ⇧${MOD}Z`], ['Select all', `${MOD}A`], ['Group / Ungroup', `${MOD}G / ⇧${MOD}G`], ['Duplicate', `${MOD}D`], ['Delete', '⌫'], ['Copy / Paste', `${MOD}C / ${MOD}V`],
     ['Bring forward / back', `${MOD}] / ${MOD}[`], ['To front / back', `⇧${MOD}] / ⇧${MOD}[`], ['Nudge', 'Arrows (Shift = 10px)'],
     ['Zoom in / out', `${MOD}+ / ${MOD}−`], ['Fit artboard / all', `${MOD}0 / ⇧${MOD}0`], ['Save project', `${MOD}S`], ['Export', `${MOD}E`], ['Open', `${MOD}O`],
+    ['Close tab', `${MOD}W`], ['Next / previous tab', isMac ? '⌃Tab / ⌃⇧Tab' : 'Ctrl+Tab / Ctrl+Shift+Tab'],
     ['Rulers / Grid / Guides', `⇧${MOD}R / ${MOD}' / ${MOD};`], ['Clip photo with shape / Release', `${MOD}7 / ⌥${MOD}7`], ['Your designs', `⇧${MOD}H`], ['Export as PDF', `⌥${MOD}P`],
     ['Add to selection', 'Shift-click'], ['Select inside a group', `${MOD}-click`], ['Duplicate while dragging', 'Alt-drag'], ['Crop a photo', 'Double-click'], ['Finish crop / pen path', '↵'],
   ];
@@ -1600,7 +1610,7 @@ UI.renderHome = function () {
   const keep = $('#home').scrollTop;
   main.innerHTML = '';
   const v = UI.home.view;
-  const back = App.doc ? textButton('Back to “' + (App.doc.name.length > 24 ? App.doc.name.slice(0, 24) + '…' : App.doc.name) + '”', () => UI.hideHome(), 'btn-small home-back', 'arrowRight') : null;
+  const back = UI.homeBack();
   if (v === 'home' || v === 'templates') {
     main.append(UI.homeHero(back));
     if (UI.home.query.trim()) UI.renderSearchResults(main);
@@ -1938,7 +1948,7 @@ UI.folderMenu = function (x, y, f) {
   ]);
 };
 function designCard(d) {
-  const open = App.libId === d.id && App.doc;
+  const open = !!Tabs.find({ libId: d.id });   // open in a tab
   const thumb = d.thumbUrl ? el('img', { src: d.thumbUrl, alt: '', draggable: 'false', loading: 'lazy' }) : el('span', { class: 'dc-noimg', html: logoImg('empty-mark') });
   const more = el('button', { class: 'dc-more', title: 'More', 'aria-label': 'More actions for ' + d.name, html: icon('more', 18) });
   const name = el('span', { class: 'dc-name', title: d.name }, d.name);

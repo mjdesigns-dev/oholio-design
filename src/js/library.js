@@ -182,6 +182,7 @@ const Library = {
   /* something in the open design changed */
   changed() {
     if (!App.doc) return;
+    if (typeof Tabs !== 'undefined') Tabs.touch();
     // a template being edited saves only with Save Template
     if (App.tplEdit) { if (!App.tplEdit.dirty) { App.tplEdit.dirty = true; UI.refreshTemplateMode?.(); } return; }
     this.seq++;
@@ -246,14 +247,17 @@ const Library = {
     this.saving = job;
     try { return await job; } finally { this.saving = null; }
   },
-  /* leaving: the open design is about to be replaced (an edited template asks first; false means stay) */
+  /* save what's waiting. Opening another design keeps this one open in its tab, so nothing asks then; leaving: 'ask'
+     (this design is going for good) lets an edited template ask first (false means stay). */
   async flush({ leaving = false, discard = false } = {}) {
-    if (leaving && App.tplEdit?.dirty && !discard) { if (!(await UI.guardTemplateLeave())) return false; }
+    if (leaving === 'ask' && App.tplEdit?.dirty && !discard) { if (!(await UI.guardTemplateLeave())) return false; }
     if (this.pending()) await this.save({ quiet: true }); else if (this.saving) await this.saving;
     return true;
   },
 
   async openDesign(id) {
+    // open already: its tab is shown
+    if (typeof Tabs !== 'undefined' && (await Tabs.showOpen({ libId: id }))) return;
     if ((await this.flush({ leaving: true })) === false) return;
     busy(true, 'Opening design…');
     try {
@@ -295,6 +299,14 @@ const Library = {
   /* something changed in Finder: a design moved, was renamed, went to the Trash, or the Trash was emptied */
   async externalChange(m) {
     const list = Array.isArray(m?.designs) ? m.designs : [];
+    // designs open in other tabs follow too
+    for (const c of list) {
+      Tabs.eachParked(c.id, (s) => {
+        if (c.removed) { s.libId = null; s.libName = null; s.filePath = null; return; }
+        if (c.path) s.filePath = c.path;
+        if (!c.trashed && c.name && c.name !== s.libName) { s.libName = c.name; s.doc.name = c.name; }
+      });
+    }
     const mine = list.find((c) => c.id === App.libId);
     if (mine && App.doc) {
       if (mine.removed) { App.libId = null; App.libName = null; App.filePath = null; this.seq++; this.changed(); }
@@ -308,6 +320,7 @@ const Library = {
       }
     }
     await this.refresh();
+    Tabs.render();
     if (UI.homeOpen?.()) UI.renderHome?.();
     if (m?.odRenamed) toast(`Your design files now end in .od (${m.odRenamed} renamed). Nothing inside them changed.`, 'ok', 7000);
   },
@@ -341,6 +354,7 @@ const Library = {
       const e = await this.backend.relocate(id);
       if (!e) return;
       if (App.libId === id && e.path) App.filePath = e.path;
+      Tabs.eachParked(id, (s) => { if (e.path) s.filePath = e.path; });
       await this.refresh();
       const where = (e.path || '').split(/[\\/]/).slice(-2, -1)[0];
       if (where) toast(`“${e.name}” is saved in “${where}” now.`, 'ok');
@@ -357,23 +371,27 @@ const Library = {
     const e = await this.backend.rename(id, name);
     const now = e?.name || name;
     if (App.libId === id && App.doc) { App.libName = now; App.doc.name = now; UI.refreshDocInfo(); this.changed(); }
+    Tabs.eachParked(id, (s) => { s.libName = now; s.doc.name = now; });
+    Tabs.render();
     await this.refresh();
     if (e && e.name && e.name !== name && e.name !== safeName(name)) toast(`Another file in that folder is already called “${name}”, so this one is “${e.name}”.`, 'info', 6000);
   },
   async duplicate(id) { const e = this.entry(id); await this.flush(); await this.backend.duplicate(id, (e?.name || 'Design') + ' copy'); await this.refresh(); },
   async remove(id) {
     if (App.libId === id) { App.libId = null; }
+    Tabs.eachParked(id, (s) => { s.libId = null; });
     await this.backend.remove(id);
     await this.refresh();
   },
   async removeMany(ids) {
-    for (const id of ids) { if (App.libId === id) App.libId = null; await this.backend.remove(id); }
+    for (const id of ids) { if (App.libId === id) App.libId = null; Tabs.eachParked(id, (s) => { s.libId = null; }); await this.backend.remove(id); }
     await this.refresh();
   },
   async move(ids, folder) {
     ids = Array.isArray(ids) ? ids : [ids];
     await this.backend.move(ids, folder);
     if (ids.includes(App.libId)) App.libFolder = folder || null;
+    for (const id of ids) Tabs.eachParked(id, (s) => { s.libFolder = folder || null; });
     await this.refresh();
   },
 

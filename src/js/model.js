@@ -827,7 +827,9 @@ function nameArtboards(abs, name) {
 }
 /* place: a brand-new design asks where to save it (placeHint: a folder or file to start the save box at);
    docUid: the design's own id, kept in its file (so Your designs can follow it when it's moved in Finder) */
-function newDocument({ name = 'Untitled design', width, height, background = '#ffffff', artboards, layers = [], groups = {}, active, dpi, unit, abName, place = true, placeHint = null, docUid = null }) {
+function newDocument({ name = 'Untitled design', width, height, background = '#ffffff', artboards, layers = [], groups = {}, active, dpi, unit, abName, place = true, placeHint = null, docUid = null, tab = 'new' }) {
+  // the design open now stays open in its tab; this one gets a tab of its own (tab: 'replace' takes its place instead)
+  if (typeof Tabs !== 'undefined') Tabs.willOpen({ replace: tab === 'replace' });
   const abs = artboards || [makeArtboard({ name: abName || 'Artboard 1', w: width, h: height, background, dpi, unit: dpi ? unit : null })];
   for (const a of abs) if (!Array.isArray(a.guides)) a.guides = [];
   App.doc = { name, artboards: abs, active: active || abs[0].id, uid: docUid || uid('doc') };

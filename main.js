@@ -89,6 +89,7 @@ function buildMenu() {
         { label: 'New Design…', accelerator: 'CmdOrCtrl+N', click: send('new') },
         { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: send('open') },
         { label: 'Your Designs', accelerator: 'Shift+CmdOrCtrl+H', click: send('library') },
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: send('closeTab') },
         { label: 'Switch Profile…', click: send('signOut') },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
@@ -154,7 +155,20 @@ function buildMenu() {
         { role: 'togglefullscreen' }, { role: 'reload' }, { role: 'toggleDevTools' },
       ],
     },
-    { role: 'windowMenu' },
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' },
+        ...(isMac ? [{ role: 'zoom' }] : []),
+        { type: 'separator' },
+        // the window passes these keys on, so they work while you're typing too
+        { label: 'Show Next Tab', accelerator: 'Ctrl+Tab', registerAccelerator: false, click: send('nextTab') },
+        { label: 'Show Previous Tab', accelerator: 'Ctrl+Shift+Tab', registerAccelerator: false, click: send('prevTab') },
+        { type: 'separator' },
+        { label: 'Close Window', accelerator: 'Shift+CmdOrCtrl+W', role: 'close' },
+        ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : []),
+      ],
+    },
     { role: 'help', submenu: [{ label: 'Keyboard Shortcuts', click: send('shortcuts') }, { label: 'Check for Updates…', click: send('checkUpdates') }, { label: 'Oholio Design Download Page', click: () => shell.openExternal(DOWNLOAD_PAGE) }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -232,13 +246,25 @@ ipcMain.handle('ai-native', async (_e, p) => {
   if (!aiNativeLib) aiNativeLib = require('./ainative.js');
   return aiNativeLib.readAiNative(p);
 });
-ipcMain.handle('save-file', async (_e, { defaultName, path: knownPath, filters, data, token, thumb }) => {
-  let target = knownPath;
-  if (!target) {
-    const res = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), defaultName || 'Untitled'), filters });
-    if (res.canceled || !res.filePath) return null;
-    target = res.filePath;
+/* the folder a save box starts in: the open design's own folder (near: its file, or a folder), else where the last
+   export went, else Documents. You can still pick any other folder in the box. */
+let lastSaveDir = null;
+async function saveDirFor(near) {
+  const tries = [];
+  if (typeof near === 'string' && path.isAbsolute(near)) tries.push(path.extname(near) ? path.dirname(near) : near, path.dirname(near));
+  tries.push(lastSaveDir);
+  for (const d of tries) {
+    if (!d || inTrash(d)) continue;   // a design in the Trash: not there
+    try { if ((await fs.stat(d)).isDirectory()) return d; } catch (_) { /* gone */ }
   }
+  return app.getPath('documents');
+}
+// always through the save box: the window never names a path to write
+ipcMain.handle('save-file', async (_e, { defaultName, near, filters, data, token, thumb }) => {
+  const res = await dialog.showSaveDialog(win, { defaultPath: path.join(await saveDirFor(near), path.basename(String(defaultName || 'Untitled'))), filters });
+  if (res.canceled || !res.filePath) return null;
+  const target = res.filePath;
+  lastSaveDir = path.dirname(target);
   if (token) await writeAtomicFrom(target, await takeUpload(token)); else await fs.writeFile(target, toBuffer(data));
   if (isProject(target)) { app.addRecentDocument(target); if (thumb) designIcon({ path: target, id: null, updated: Date.now() }, thumb); }
   return { path: target };
@@ -254,11 +280,17 @@ ipcMain.handle('read-path', async (_e, p) => {
   if (!isProject(p)) throw new Error('Only Oholio Design projects can be reopened from Recent.');
   return readForRenderer(p);
 });
-ipcMain.handle('choose-folder', async () => {
-  const res = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Export Here' });
-  return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
+const exportDirs = new Set();   // folders picked in the Export Here box: the only places write-file writes
+ipcMain.handle('choose-folder', async (_e, o) => {
+  const res = await dialog.showOpenDialog(win, { defaultPath: await saveDirFor(o?.near), properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Export Here' });
+  if (res.canceled || !res.filePaths.length) return null;
+  const dir = res.filePaths[0];
+  exportDirs.add(dir);
+  lastSaveDir = dir;
+  return dir;
 });
 ipcMain.handle('write-file', async (_e, { dir, name, data, token }) => {
+  if (!exportDirs.has(String(dir))) throw new Error('Choose a folder to export to first.');
   const safe = path.basename(String(name));
   const target = path.join(dir, safe);
   if (token) await writeAtomicFrom(target, await takeUpload(token)); else await fs.writeFile(target, toBuffer(data));

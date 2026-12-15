@@ -79,7 +79,7 @@ const Updates = {
     if (this.installing) return;
     // save everything first (an unsaved template asks)
     if (App.editingTextId) commitTextEdit();
-    if ((await Library.flush({ leaving: true })) === false) return;
+    if ((await Tabs.leaveAll()) === false) return;
     this.installing = true;
     const card = $('#updateCard') || (this.showCard(), $('#updateCard'));
     card.querySelector('.update-foot')?.remove();

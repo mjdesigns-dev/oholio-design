@@ -62,6 +62,7 @@ const IO = {
     }
     if (/\.(od|oholi|ochre|json)$/.test(lower)) {
       if (blob.size > 64 * 1024 * 1024) return IO.openProjectSource(pdfSourceFromBlob(blob), path);
+      if (path && (await Tabs.showOpen({ path, libId: Library.data.designs.find((d) => d.path === path)?.id }))) return;
       try {
         const data = JSON.parse(await blob.text());
         if ((await Library.flush({ leaving: true })) === false) return;
@@ -119,6 +120,7 @@ const IO = {
 
   /* a big project file, read in parts */
   async openProjectSource(src, path) {
+    if (path && (await Tabs.showOpen({ path, libId: Library.data.designs.find((d) => d.path === path)?.id }))) return;
     busy(true, 'Opening project…');
     try {
       const data = await readProjectSource(src);
@@ -221,7 +223,7 @@ const IO = {
     if (isNative()) {
       const p = await IO.projectPayload();
       const thumb = await (await canvasToBlob(Library.thumbCanvas(), 'image/jpeg', 0.85)).arrayBuffer();
-      const res = await window.oholiNative.saveFile({ defaultName: fname, path: null, filters: [{ name: 'Oholio Design project', extensions: [PROJECT_EXT] }], data: p.json, token: p.jsonToken, thumb });
+      const res = await window.oholiNative.saveFile({ defaultName: fname, path: null, near: IO.near(), filters: [{ name: 'Oholio Design project', extensions: [PROJECT_EXT] }], data: p.json, token: p.jsonToken, thumb });
       if (res) toast(`Saved a copy as ${res.path.split(/[\\/]/).pop()}`, 'ok');
       return;
     }
@@ -275,10 +277,16 @@ const IO = {
       return n + '.' + ext;
     });
   },
+  /* where the open design is (its file, or the file it was opened from): exports start in that folder */
+  near() {
+    if (!App.doc) return null;
+    const p = App.filePath || App.savePath || App.placeHint;
+    return typeof p === 'string' && p ? p : null;
+  },
   async saveFiles(files, label) {
     if (isNative()) {
       if (files.length > 1) {
-        const dir = await window.oholiNative.chooseFolder();
+        const dir = await window.oholiNative.chooseFolder({ near: IO.near() });
         if (!dir) return null;
         for (const f of files) await window.oholiNative.writeFile(dir, f.name, ...(await nativeFileData(f.blob)));
         toast(`Exported ${files.length} ${label}`, 'ok');
@@ -286,7 +294,7 @@ const IO = {
         const f = files[0];
         const ext = f.name.split('.').pop();
         const [data, token] = await nativeFileData(f.blob);
-        const res = await window.oholiNative.saveFile({ defaultName: f.name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }], data, token });
+        const res = await window.oholiNative.saveFile({ defaultName: f.name, near: IO.near(), filters: [{ name: ext.toUpperCase(), extensions: [ext] }], data, token });
         if (res) toast(`Exported ${res.path.split(/[\\/]/).pop()}`, 'ok');
       }
       return files;

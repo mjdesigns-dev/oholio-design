@@ -157,7 +157,7 @@ async function openUserTemplate(t, { w, h, dpi, unit, name } = {}) {
     const ab = App.doc.artboards[0];
     if (w && h && (ab.w !== w || ab.h !== h)) {
       const m = buildResizedDesign(w, h, { scale: true, dpi, unit });
-      newDocument({ name: name || t.name, artboards: m.artboards, layers: m.layers, groups: m.groups });
+      newDocument({ name: name || t.name, artboards: m.artboards, layers: m.layers, groups: m.groups, tab: 'replace' });
       if (m.grid) App.doc.grid = m.grid;
     }
   } catch (err) { console.error(err); toast('That template couldn’t be read.', 'error', 5000); return; }
@@ -496,6 +496,7 @@ UI.refreshTemplateMode = function () {
     badge.classList.toggle('dirty', !!te.dirty);
   } else badge?.remove();
   UI.refreshSaveState?.();
+  if (typeof Tabs !== 'undefined') Tabs.render();   // the template's tab shows a dot while it has changes
 };
 UI.exportOrSave = function () { return App.tplEdit ? UI.saveTemplateNow() : UI.openExport(); };
 

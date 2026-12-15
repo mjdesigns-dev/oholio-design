@@ -119,7 +119,7 @@ const Profiles = {
   async signOut() {
     if (!this.current) return;
     if (App.editingTextId) commitTextEdit();
-    if ((await Library.flush({ leaving: true })) === false) return;
+    if ((await Tabs.leaveAll()) === false) return;
     await this.backend.signOut();
     this.current = null;
     resetWorkspace();
@@ -135,6 +135,7 @@ function resetWorkspace() {
   closeModal(); closePopover(); closeContextMenu();
   Object.assign(App, { doc: null, layers: [], groups: {}, sel: [], editingTextId: null, crop: null, pen: null, curve: null, direct: { id: null, nodes: [] }, libId: null, libFolder: null, filePath: null, tplEdit: null, uploads: [] });
   LayerClipboard = null;
+  Tabs.reset();
   Uploads.reset();
   if (typeof AI !== 'undefined') { AI.results = []; AI.refs = []; AI.prompt = ''; AI.error = null; AI.status = null; }
   History.stack = []; History.index = -1;
@@ -300,7 +301,7 @@ UI.openDeleteProfile = function () {
       el('p', { class: 'modal-text' }, isNative() ? 'This profile is removed from this computer. Its designs folder and templates move to the Trash, so they can still be recovered from there.' : 'This profile and its designs are removed from this browser.'),
       el('label', { class: 'ctl stack-field' }, el('span', { class: 'ctl-top' }, 'Type your password to confirm'), pw), err),
     actions: [{ label: 'Cancel' }, { label: 'Delete profile', danger: true, onClick: async () => {
-      if ((await Library.flush({ leaving: true, discard: true })) === false) return false;
+      if ((await Tabs.leaveAll({ discard: true })) === false) return false;
       const r = await Profiles.backend.remove(pw.value);
       if (r.error) { err.textContent = r.error; return false; }
       Profiles.current = null;

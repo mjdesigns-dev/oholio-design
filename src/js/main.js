@@ -13,14 +13,14 @@ function fontsStylesheetHref() {
 
 async function flushAndClose() {
   if (App.editingTextId) commitTextEdit();
-  // an unsaved template asks first; Cancel keeps the window open
-  if (App.tplEdit?.dirty) {
+  // an unsaved template (in any tab) asks first; Cancel keeps the window open
+  if (Tabs.dirtyTemplates().length) {
     window.oholiNative?.closeHold?.();
-    const ok = await UI.guardTemplateLeave('close');
+    const ok = await Tabs.askTemplates('close');
     if (!ok) { window.oholiNative?.closeCancel?.(); return; }
   }
   try {
-    const flush = Library.flush().then(() => true, () => true);
+    const flush = Tabs.flushAll().then(() => true, () => true);
     const done = await Promise.race([flush, new Promise((r) => setTimeout(() => r(false), 5000))]);
     // a big design can take longer than that to write: keep the window until it's saved (up to 2 minutes)
     if (!done && Library.saving) {
@@ -35,6 +35,9 @@ function runCommand(cmd) {
   switch (cmd) {
     case 'new': return UI.showHome('home');
     case 'library': return UI.showHome('all');
+    case 'closeTab': return Tabs.list.length ? Tabs.close() : null;
+    case 'nextTab': return Tabs.cycle(1);
+    case 'prevTab': return Tabs.cycle(-1);
     case 'open': return IO.openDialog();
     case 'save': return IO.saveProject();
     case 'saveAs': return IO.saveCopyAs();

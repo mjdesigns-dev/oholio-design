@@ -1418,6 +1418,8 @@ function onContextMenu(e) {
 /* ---------- keyboard ---------- */
 function isTypingTarget(t) { return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); }
 function onKeyDown(e) {
+  // Ctrl+Tab: the next open design (with Shift, the one before), even while typing
+  if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); Tabs.cycle(e.shiftKey ? -1 : 1); return; }
   if (isTypingTarget(e.target)) return;
   if ($('#modalBack') && e.key !== 'Escape') return;
   const mod = e.metaKey || e.ctrlKey;

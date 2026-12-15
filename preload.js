@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('oholiNative', {
   designPlace: (o) => ipcRenderer.invoke('design-place', o),
   uploadBegin: () => ipcRenderer.invoke('upload-begin'),
   uploadChunk: (id, data) => ipcRenderer.invoke('upload-chunk', id, data),
-  chooseFolder: () => ipcRenderer.invoke('choose-folder'),
+  chooseFolder: (o) => ipcRenderer.invoke('choose-folder', o || {}),
   writeFile: (dir, name, data, token) => ipcRenderer.invoke('write-file', { dir, name, data, token }),
   removeBackground: (pngBytes) => ipcRenderer.invoke('remove-bg', pngBytes),
   getBrandFont: () => ipcRenderer.invoke('brand-font'),
