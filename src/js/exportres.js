@@ -6,7 +6,11 @@
    fit in one picture in memory. */
 'use strict';
 
-const EXPORT_PPI = [72, 150, 300, 600];
+const EXPORT_PPI = [150, 300, 600];
+/* Best (the usual choice): 300 ppi, print quality, or the design's own ppi when that's higher. A design made in
+   pixels (96 ppi) comes out a little over 3× its size; one opened from Illustrator, InDesign or a PDF (72 ppi),
+   about 4×. Original is the design's own size. */
+const BEST_PPI = 300;
 const PPI_MIN = 30, PPI_MAX = 2400;
 /* the most each kind of file can hold. JPG, WebP and Photoshop are made from one picture in memory, which has a
    ceiling (WebP's own limit is 16,383 px a side); PNG and PDF are drawn in bands, so they can go much bigger. */
@@ -22,7 +26,7 @@ const BAND_ABOVE = { side: 12000, area: 60e6 };   // a PNG bigger than this is d
 /* the scale an export draws at, its size in pixels, and the ppi it really is (less than asked when the file
    would be bigger than its kind can hold) */
 function exportSize(w, h, dpi, ppi, format = 'png') {
-  const want = ppi === 'orig' || !(+ppi > 0) ? dpi : clamp(+ppi, PPI_MIN, PPI_MAX);
+  const want = ppi === 'best' ? Math.max(dpi, BEST_PPI) : ppi === 'orig' || !(+ppi > 0) ? dpi : clamp(+ppi, PPI_MIN, PPI_MAX);
   const M = EXPORT_MAX[format] || EXPORT_MAX.png;
   let s = want / dpi;
   s = Math.max(0.01, Math.min(s, M.side / Math.max(1, w, h), Math.sqrt(M.area / Math.max(1, w * h))));
@@ -57,9 +61,22 @@ function pngPhysData(ppi) {
   v.setUint32(0, ppm); v.setUint32(4, ppm); d[8] = 1;   // pixels per metre
   return d;
 }
-/* a PNG marked with its ppi: a pHYs chunk after the header (or the one it has, changed) */
+/* The colors are sRGB (what the app draws in): saying so lets Photoshop, print shops' software and every viewer
+   show them the same. sRGB, plus the gamma and primaries older readers use instead. */
+function pngColorChunks() {
+  const g = new Uint8Array(4); new DataView(g.buffer).setUint32(0, 45455);
+  const c = new Uint8Array(32), v = new DataView(c.buffer);
+  [31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000].forEach((n, i) => v.setUint32(i * 4, n));
+  return [...pngChunkParts('sRGB', new Uint8Array([0])), ...pngChunkParts('gAMA', g), ...pngChunkParts('cHRM', c)];
+}
+/* a PNG marked with its ppi (a pHYs chunk after the header, or the one it has, changed) and as sRGB */
 async function pngWithPPI(blob, ppi) {
-  if (!blob || !(ppi > 0)) return blob;
+  if (!blob) return blob;
+  const head0 = new Uint8Array(await blob.slice(0, Math.min(blob.size, 65536)).arrayBuffer());
+  if (head0.length >= 33 && !/sRGB|iCCP/.test(String.fromCharCode(...head0.subarray(0, Math.min(head0.length, 4096))))) {
+    blob = new Blob([blob.slice(0, 33), ...pngColorChunks(), blob.slice(33)], { type: 'image/png' });
+  }
+  if (!(ppi > 0)) return blob;
   const head = new Uint8Array(await blob.slice(0, Math.min(blob.size, 65536)).arrayBuffer());
   if (head.length < 33 || head[12] !== 0x49 || head[13] !== 0x48 || head[14] !== 0x44 || head[15] !== 0x52) return blob;
   const dv = new DataView(head.buffer);
@@ -110,7 +127,7 @@ async function renderBands(ab, s, { transparent = false, white = false, progress
 }
 /* The artboard's pixels, row by row with PNG's Paeth filter in front of each row, packed with deflate (the
    form PNG pictures and PDF images both use). Returns the packed pieces and the size. */
-async function packedRows(ab, s, { alpha = false, white = false, progress } = {}) {
+async function packedRows(ab, s, { alpha = false, transparent = alpha, white = false, progress } = {}) {
   const bpp = alpha ? 4 : 3;
   const cs = new CompressionStream('deflate');
   const w = cs.writable.getWriter();
@@ -118,7 +135,7 @@ async function packedRows(ab, s, { alpha = false, white = false, progress } = {}
   let total = 0;
   const pump = (async () => { const r = cs.readable.getReader(); for (;;) { const { done, value } = await r.read(); if (done) break; parts.push(value); total += value.length; } })();
   let prev = null, cur = null;
-  const { W, H } = await renderBands(ab, s, { transparent: alpha, white, progress }, async (x, y, rows, W) => {
+  const { W, H } = await renderBands(ab, s, { transparent, white, progress }, async (x, y, rows, W) => {
     const d = x.getImageData(0, 0, W, rows).data;
     const stride = W * bpp;
     if (!prev) { prev = new Uint8Array(stride); cur = new Uint8Array(stride); }
@@ -142,12 +159,14 @@ async function packedRows(ab, s, { alpha = false, white = false, progress } = {}
   await pump;
   return { parts, total, W, H };
 }
-/* a PNG of any size, drawn in bands */
-async function pngFromBands(ab, s, { transparent = false, ppi = 0, progress } = {}) {
-  const { parts, W, H } = await packedRows(ab, s, { alpha: transparent, progress });
+/* A PNG of any size, drawn in bands: lossless, full color, marked sRGB and with its ppi. alpha: keep a
+   see-through channel (a transparent background, or an artboard with no background color); otherwise the
+   picture is solid, so it's plain RGB, smaller, and print shops don't see transparency in it. */
+async function pngFromBands(ab, s, { transparent = false, alpha = transparent, ppi = 0, progress } = {}) {
+  const { parts, W, H } = await packedRows(ab, s, { alpha, transparent, progress });
   const ihdr = new Uint8Array(13), v = new DataView(ihdr.buffer);
-  v.setUint32(0, W); v.setUint32(4, H); ihdr[8] = 8; ihdr[9] = transparent ? 6 : 2;
-  const out = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), ...pngChunkParts('IHDR', ihdr)];
+  v.setUint32(0, W); v.setUint32(4, H); ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2;
+  const out = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), ...pngChunkParts('IHDR', ihdr), ...pngColorChunks()];
   if (ppi > 0) out.push(...pngChunkParts('pHYs', pngPhysData(ppi)));
   for (const p of parts) out.push(...pngChunkParts('IDAT', p));
   out.push(...pngChunkParts('IEND', new Uint8Array(0)));

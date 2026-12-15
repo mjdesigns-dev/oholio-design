@@ -192,6 +192,17 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.32.0
+
+- **PNGs at their best.** Export now starts on a new **Best** resolution: 300 ppi (print quality), or the design's own ppi when that's higher.
+  - A design made in pixels comes out a little over 3× its size (a 1080 × 1350 post becomes 3375 × 4219), sharp on any screen and in print.
+  - A design opened from Illustrator, InDesign or a PDF comes out at 300 ppi instead of 72 (an 8.5 × 11 flyer is 2550 × 3300, not 612 × 792).
+  - **Original** (the design's own size) and 150, 300, 600 or any other ppi are still there. Whatever you pick last is remembered.
+- **Every PNG is marked sRGB**, so the colors show the same in Preview, Photoshop and print shops' software.
+- **Solid PNGs are plain RGB.** A PNG with a background has no see-through channel, so files are smaller and print shops don't flag transparency. Transparent exports, and artboards with no background color, keep their transparency.
+- PNGs stay lossless, drawn at full resolution: text and shapes come out exactly as sharp as in the vector PDF at the same ppi.
+- PDF resolution choices are now 150, 300 and 600 (300 is right for print).
+
 ## What's new in v0.31.0
 
 - **PDFs are sharp now.** A PDF export used to turn each page into one big picture, so text and shapes became pixels and looked soft or jagged, especially zoomed in or in Preview. Now a PDF is a real vector PDF, like one from Illustrator or InDesign:

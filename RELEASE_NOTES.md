@@ -1,6 +1,6 @@
-- PDFs are sharp: text, shapes and lines are real vectors that stay crisp at any zoom and in print (no more one big picture)
-- Photos go in at their own resolution, up to the ppi you pick; text can be searched and copied
-- Best quality keeps photos lossless; Smaller file packs them like JPEGs
-- Bold text in fonts with no bold face keeps its weight in PDF and Illustrator exports
+- New Best resolution for PNG, JPG, WebP and Photoshop exports: 300 ppi, or the design's own when higher
+- Designs from Illustrator, InDesign or PDFs export at 300 ppi instead of 72
+- PNGs are marked sRGB so colors match everywhere; solid PNGs are plain RGB (smaller, no transparency flags at print shops)
+- Original and any ppi are still there, and your last choice is remembered
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

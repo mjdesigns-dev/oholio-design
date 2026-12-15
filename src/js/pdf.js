@@ -41,7 +41,8 @@ async function buildVectorPDF(artboards, { ppi = 300, small = false, title = 'Oh
       const ab = artboards[n];
       const dpi = abDPI(ab);
       const k = 72 / dpi;                                            // design pixels → points
-      const s = clamp(+ppi || 300, PPI_MIN, PPI_MAX) / dpi;           // picture pixels per design pixel
+      const want = ppi === 'best' ? Math.max(dpi, BEST_PPI) : clamp(+ppi || BEST_PPI, PPI_MIN, PPI_MAX);
+      const s = want / dpi;                                          // picture pixels per design pixel
       Object.assign(AI_PICTURES, { base: s, cap: 12000, most: Math.max(6, s) });
       const P = new AIPage(W, ab);
       P.textMode = 'editable';

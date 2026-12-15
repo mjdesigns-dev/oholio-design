@@ -1374,9 +1374,13 @@ function reframe(nw, nh, scaleContent = true) {
 let _exportPick = null;   // the artboards last ticked, kept while the same design is open
 UI.openExport = function (layerOnly = false, format) {
   if (!App.doc) return;
-  const st = { format: 'png', ppi: 'orig', quality: 92, transparent: false, which: 'current', pdfPpi: 300, pdfSmall: false, pdfMode: 'combined', psdText: 'editable', aiText: 'editable', aiPpi: 'auto', ...store.get('export', {}) };
+  const st = { format: 'png', ppi: 'best', quality: 92, transparent: false, which: 'current', pdfPpi: 300, pdfSmall: false, pdfMode: 'combined', psdText: 'editable', aiText: 'editable', aiPpi: 'auto', ...store.get('export', {}) };
   // from before the ppi choice: PDF quality Standard was 150 ppi and smaller
   if (st.pdfQuality && st.pdfPpiSet == null) { if (st.pdfQuality === 'standard') { st.pdfPpi = 150; st.pdfSmall = true; } st.pdfPpiSet = 1; }
+  // Best became the usual choice: one left on Original moves to it once (a ppi typed or picked stays)
+  if (st.ppi === 'orig' && !st.ppiBestSet) st.ppi = 'best';
+  st.ppiBestSet = 1;
+  if (st.pdfPpi === 'orig' || st.pdfPpi === 'best') st.pdfPpi = 300;
   if (format) st.format = format;
   const abs = App.doc.artboards;
   const multiAb = abs.length > 1;
@@ -1405,13 +1409,13 @@ UI.openExport = function (layerOnly = false, format) {
     el('div', { class: 'res-row' }, resSeg, el('label', { class: 'res-other' }, resOther, el('span', {}, 'ppi'))), resInfo, info);
   let resFor = '';
   const resButtons = () => {
-    const ai = st.format === 'ai';
-    const key = ai ? 'ai' : 'img';
+    const key = st.format === 'ai' ? 'ai' : st.format === 'pdf' ? 'pdf' : 'img';
     if (resFor === key) return;
     resFor = key;
-    resSeg.replaceChildren(...[ai ? 'auto' : 'orig', ...(ai ? EXPORT_PPI.slice(1) : EXPORT_PPI)].map((v) => el('button', {
+    const list = key === 'ai' ? ['auto', ...EXPORT_PPI] : key === 'pdf' ? EXPORT_PPI : ['best', 'orig', ...EXPORT_PPI];
+    resSeg.replaceChildren(...list.map((v) => el('button', {
       class: 'seg-btn', 'data-v': v, onclick: () => { st[resKey()] = v; resOther.value = ''; update(); },
-    }, v === 'auto' ? 'Automatic' : v === 'orig' ? 'Original' : `${v}`)));
+    }, v === 'auto' ? 'Automatic' : v === 'orig' ? 'Original' : v === 'best' ? 'Best' : `${v}`)));
   };
   resOther.addEventListener('input', () => {
     const v = Math.round(+resOther.value);
@@ -1501,7 +1505,7 @@ UI.openExport = function (layerOnly = false, format) {
     // resolution
     resButtons();
     const rk = resKey(), rv = st[rk];
-    const preset = (v) => v === 'orig' || v === 'auto' || EXPORT_PPI.includes(+v);
+    const preset = (v) => v === 'orig' || v === 'auto' || v === 'best' || EXPORT_PPI.includes(+v);
     $$('.seg-btn', resSeg).forEach((b) => b.classList.toggle('on', String(b.dataset.v) === String(rv)));
     if (!preset(rv) && document.activeElement !== resOther) resOther.value = rv;
     if (preset(rv) && document.activeElement !== resOther) resOther.value = '';
@@ -1510,6 +1514,8 @@ UI.openExport = function (layerOnly = false, format) {
     const dpis = [...new Set((layer ? [AB()] : abs.filter((a) => chosen.has(a.id))).map(abDPI))];
     const origBtn = resSeg.querySelector('[data-v="orig"]');
     if (origBtn) origBtn.textContent = dpis.length === 1 ? `Original · ${dpis[0]}` : 'Original';
+    const bestBtn = resSeg.querySelector('[data-v="best"]');
+    if (bestBtn) bestBtn.textContent = dpis.length === 1 ? `Best · ${Math.max(dpis[0], BEST_PPI)}` : 'Best';
     const sizeOf = (ab) => (layer ? (() => { const bb = layerAABB(L); return exportSize(bb.w, bb.h, abDPI(ab), rv, st.format); })() : exportSizeAB(ab, rv, st.format));
     for (const c of cards.values()) {
       c.card.classList.toggle('on', chosen.has(c.ab.id));
@@ -1533,7 +1539,9 @@ UI.openExport = function (layerOnly = false, format) {
       t = (layer ? 'This layer: ' : n > 1 && !pdf ? `${firstAb.name}: ` : '') + `${inches(bb.w, bb.h)} at ${Math.round(z.ppi)} ppi = ${px}`;
       // a design made in pixels counts as 96 ppi
       t += !firstAb.dpi && Math.abs(z.s - 1) > 0.01 ? ` (${(Math.round(z.s * 10) / 10).toString()}× its ${Math.round(bb.w)} × ${Math.round(bb.h)} px design).` : '.';
+      if (rv === 'best' && !z.capped) t += ' Best is print quality, sharp up close: 300 ppi, or the design’s own when that’s higher.';
       if (z.capped) t += ` That’s the most a ${z.max.label} file can hold at this size, so it comes out at ${Math.round(z.ppi)} ppi instead of ${Math.round(z.want)}.` + (['jpg', 'webp', 'psd'].includes(st.format) ? ' PNG and PDF can go bigger.' : '');
+      if (st.format === 'png') t += ' PNGs are lossless, with every color kept exactly.';
       else if (z.W * z.H > 150e6) t += ' A file this big takes a little while to make.';
       if (['png', 'jpg', 'psd'].includes(st.format)) t += ' Printing apps will see it as ' + Math.round(z.ppi) + ' ppi.';
     }

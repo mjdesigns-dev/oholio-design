@@ -240,9 +240,10 @@ const IO = {
     if (format === 'svg') return new Blob([exportSVGString(abId)], { type: 'image/svg+xml' });
     const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[format];
     const ab = getAB(abId) || AB();
-    // a very big PNG is drawn in bands (it would be too big for one picture in memory)
-    if (format === 'png' && !layerOnly && needsBands(Math.round(ab.w * scale), Math.round(ab.h * scale))) {
-      return withExportDetail(Math.max(ab.w, ab.h) * scale, () => pngFromBands(ab, scale, { transparent, ppi, progress }));
+    // a PNG is drawn in bands and packed as it goes (any size fits in memory); a solid one is plain RGB.
+    // (An artboard with no background color keeps its see-through parts, as always.)
+    if (format === 'png' && !layerOnly) {
+      return withExportDetail(Math.max(ab.w, ab.h) * scale, () => pngFromBands(ab, scale, { transparent, alpha: transparent || !ab.background, ppi, progress }));
     }
     return withExportDetail(Math.max(ab.w, ab.h) * scale, async () => {
       let c = renderToCanvas(scale, { abId, transparent: transparent && format !== 'jpg', layerId: layerOnly ? App.selectedId : null });
@@ -336,7 +337,7 @@ const IO = {
   },
 
   /* Photoshop: one PSD per artboard, with layers (see psd.js) */
-  async exportPSD({ ids, which = 'current', scale, ppi = 'orig', textMode = 'editable' }) {
+  async exportPSD({ ids, which = 'current', scale, ppi = 'best', textMode = 'editable' }) {
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
     const abs = IO.exportArtboards(ids, which);
@@ -387,10 +388,11 @@ const IO = {
     return saved;
   },
 
-  /* ppi: the resolution for PNG, JPG, WebP and Photoshop ('orig' = each artboard's own; see exportres.js);
+  /* ppi: the resolution for PNG, JPG, WebP and Photoshop ('best' = 300 or the artboard's own if higher; 'orig' =
+     each artboard's own; see exportres.js);
      pdfPpi / pdfSmall for PDFs; aiPpi for the parts of an Illustrator file that go in as pictures.
      scale (older callers): a plain multiple of the design size instead of a ppi. */
-  async exportImage({ format = 'png', scale, ppi = 'orig', quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality, pdfPpi, pdfSmall, pdfMode = 'combined', psdText = 'editable', aiText = 'editable', aiPpi = 'auto' }) {
+  async exportImage({ format = 'png', scale, ppi = 'best', quality = 0.92, transparent = false, layerOnly = false, ids, which = 'current', pdfQuality, pdfPpi, pdfSmall, pdfMode = 'combined', psdText = 'editable', aiText = 'editable', aiPpi = 'auto' }) {
     if (App.editingTextId) commitTextEdit();
     if (App.crop) applyCrop();
     if (format === 'pdf') return IO.exportPDF({ ids, which, quality: pdfQuality, ppi: pdfPpi, small: pdfSmall, mode: pdfMode });
