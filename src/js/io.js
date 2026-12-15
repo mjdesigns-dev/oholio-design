@@ -323,10 +323,10 @@ const IO = {
         const names = IO.exportNames(abs, 'pdf');
         for (let i = 0; i < abs.length; i++) {
           busy(true, `Making PDF ${i + 1} of ${abs.length}…`); await nextFrame();
-          files.push({ blob: await buildPDF([abs[i]], { ppi, small, title: `${App.doc.name} – ${abs[i].name}`, progress: pct(`Making PDF ${i + 1} of ${abs.length}`) }), name: names[i] });
+          files.push({ blob: await makePDF([abs[i]], { ppi, small, title: `${App.doc.name} – ${abs[i].name}`, progress: pct(`Making PDF ${i + 1} of ${abs.length}`) }), name: names[i] });
         }
       } else {
-        const blob = await buildPDF(abs, { ppi, small, title: App.doc.name, progress: pct(label) });
+        const blob = await makePDF(abs, { ppi, small, title: App.doc.name, progress: pct(label) });
         const name = safeName(App.doc.name) + (abs.length === 1 && App.doc.artboards.length > 1 ? '-' + safeName(abs[0].name) : '') + '.pdf';
         files.push({ blob, name });
       }

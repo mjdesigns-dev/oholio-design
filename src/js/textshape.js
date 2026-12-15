@@ -32,6 +32,9 @@ const TextOutlines = {
           // the face from a collection, or the weight from a variable font
           let ft = window.fontkit.create(f.data);
           if (ft && ft.fonts && !ft.glyphForCodePoint) ft = ft.fonts.find((x) => x.postscriptName === f.postscript) || ft.fonts[0];
+          const variable = !!ft?.variationAxes?.wght;
+          // asked for bold (600+) from a family without a bold face: the browser thickens the letters itself
+          if (!variable && weight >= 600 && (ft?.['OS/2']?.usWeightClass || 400) < 600) e.synthBold = true;
           ft = fontInstance(ft, f.postscript, weight);
           if (ft && ft.glyphForCodePoint) e.fonts.push(ft);
           if (italic && !f.italic) e.synthItalic = true;
@@ -94,6 +97,12 @@ function textNeedsOutlines(L) { return !!(L.warp && L.warp.type && L.warp.type !
 
 /* ============ letters → path data ============ */
 const FAKE_ITALIC = 0.25;        // the slant (about 14°) Chromium uses when a font has no italic
+/* how much Chromium thickens letters for a bold its font doesn't have: an outline this wide (in the text's own
+   units) drawn with the letters, 1/24 of the size for small text down to 1/32 from 36 px up */
+function fakeBoldWidth(size) {
+  const t = clamp((size - 9) / (36 - 9), 0, 1);
+  return size * (1 / 24 + (1 / 32 - 1 / 24) * t);
+}
 function fontForChar(F, cp) { return F.fonts.find((f) => f.hasGlyphForCodePoint(cp)) || F.fonts[0]; }
 /* lay out a string with the fonts (kerning and ligatures, like the browser), split into runs by which file has the letter */
 function outlineRun(F, str, size, track) {

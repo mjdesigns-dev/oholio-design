@@ -129,15 +129,18 @@ const aiPathFromD = (d) => aiPathOps(parsePathD(d));
 /* ---------- images ---------- */
 async function aiImage(P, canvas, { jpeg = false } = {}) {
   const W = P.W, w = canvas.width, h = canvas.height;
+  // in a PDF, viewers smooth the picture when they show it bigger or smaller than its pixels (without this, some
+  // show it with jagged, blocky edges)
+  const smooth = P.pdf ? ' /Interpolate true' : '';
   const x = canvas.getContext('2d', { willReadFrequently: true });
   const d = x.getImageData(0, 0, w, h).data;
   let alpha = false;
   for (let i = 3; i < d.length; i += 4) if (d[i] < 255) { alpha = true; break; }
   let ref;
   if (jpeg && !alpha) {
-    const b = await canvasToBlob(canvas, 'image/jpeg', 0.92);
+    const b = await canvasToBlob(canvas, 'image/jpeg', P.pdf?.small ? 0.86 : 0.92);
     const bytes = new Uint8Array(await b.arrayBuffer());
-    ref = W.add(`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>`, bytes);
+    ref = W.add(`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8${smooth} /Filter /DCTDecode /Length ${bytes.length} >>`, bytes);
   } else {
     const rgb = new Uint8Array(w * h * 3), a = alpha ? new Uint8Array(w * h) : null;
     for (let i = 0, j = 0, k = 0; i < d.length; i += 4, j += 3, k++) {
@@ -145,8 +148,8 @@ async function aiImage(P, canvas, { jpeg = false } = {}) {
       if (a) a[k] = d[i + 3];
     }
     if (a) aiBleed(rgb, a, w, h);
-    const sm = a ? await W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8`, a) : 0;
-    ref = await W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8${sm ? ` /SMask ${sm} 0 R` : ''}`, rgb);
+    const sm = a ? await W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8${smooth}`, a) : 0;
+    ref = await W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8${smooth}${sm ? ` /SMask ${sm} 0 R` : ''}`, rgb);
   }
   return P.name('XObject', 'Im', ref);
 }
@@ -644,6 +647,9 @@ async function aiTextLayer(P, FX, L, local) {
   }
   const color = e.type === 'neon' ? light : L.color;
   const vec = (d, ang) => [Math.cos(ang * DEG) * d * k, Math.sin(ang * DEG) * d * k];
+  // bold from a font with no bold face: thickened with an outline the same color, as the browser draws it
+  const fake = F.synthBold && !lay.warped ? fakeBoldWidth(L.size) : 0;
+  const thick = (c) => (fake ? `${aiRGB(c)} RG ${aiN(fake)} w 0 j 4 M ` : '');
   let fillT, strokeT;
   // a font whose license says it can't be embedded goes in as outlines too
   const locked = F.fonts.some((f) => { const t = f['OS/2']?.fsType; return typeof t === 'number' ? (t & 0xf) === 2 : !!t?.noEmbedding; });
@@ -651,11 +657,11 @@ async function aiTextLayer(P, FX, L, local) {
     // curved, warped and path text (or all text, when asked): the letters' outlines
     if (!asOutlines) P.notes.add(locked && !(lay.warped || lay.glyphs) ? 'text in fonts that don’t allow embedding (as outlines)' : 'curved and warped text (as outlines)');
     const ops = aiPathOps(lay.warped ? lay.warped.subs : textOutlineSubs(L, lay, F));
-    fillT = (c, dx = 0, dy = 0, a = 1) => `q ${a < 1 ? `/${P.gs({ ca: a })} gs ` : ''}1 0 0 1 ${aiN(dx)} ${aiN(dy)} cm ${aiRGB(c)} rg\n${ops}\nf Q`;
-    strokeT = (c, w) => `q ${aiRGB(c)} RG ${aiN(Math.max(0.5, w))} w 1 j 1 J\n${ops}\nS Q`;
+    fillT = (c, dx = 0, dy = 0, a = 1) => `q ${a < 1 ? `/${P.gs({ ca: a })} gs ` : ''}1 0 0 1 ${aiN(dx)} ${aiN(dy)} cm ${aiRGB(c)} rg ${thick(c)}\n${ops}\n${fake ? 'B' : 'f'} Q`;
+    strokeT = (c, w) => `q ${aiRGB(c)} RG ${aiN(Math.max(0.5, w + fake))} w 1 j 1 J\n${ops}\nS Q`;
   } else {
-    fillT = (c, dx = 0, dy = 0, a = 1) => { const t = aiTextOps(FX, L, F, { dx, dy, base }); return `q ${a < 1 ? `/${P.gs({ ca: a })} gs ` : ''}${aiRGB(c)} rg\n${t.text}${t.shapes ? `\n${t.shapes}\nf` : ''}\nQ`; };
-    strokeT = (c, w) => { const t = aiTextOps(FX, L, F, { mode: 1, base }); return `q ${aiRGB(c)} RG ${aiN(Math.max(0.5, w))} w 1 j 1 J\n${t.text}${t.shapes ? `\n${t.shapes}\nS` : ''}\nQ`; };
+    fillT = (c, dx = 0, dy = 0, a = 1) => { const t = aiTextOps(FX, L, F, { dx, dy, base, mode: fake ? 2 : 0 }); return `q ${a < 1 ? `/${P.gs({ ca: a })} gs ` : ''}${aiRGB(c)} rg ${thick(c)}\n${t.text}${t.shapes ? `\n${t.shapes}\nf` : ''}\nQ`; };
+    strokeT = (c, w) => { const t = aiTextOps(FX, L, F, { mode: 1, base }); return `q ${aiRGB(c)} RG ${aiN(Math.max(0.5, w + fake))} w 1 j 1 J\n${t.text}${t.shapes ? `\n${t.shapes}\nS` : ''}\nQ`; };
   }
   switch (e.type) {
     case 'outline': body.push(strokeT(e.color, e.thickness * k * 2), fillT(L.color)); break;
@@ -683,14 +689,18 @@ async function aiLayerOps(P, FX, L) {
     const c = imgCrop(L);
     const needCrop = img === L.src && !!L.crop;
     const sw = needCrop ? c.w : img.width, sh = needCrop ? c.h : img.height;
-    const k = Math.min(1, 6000 / Math.max(sw, sh), Math.max(4 * L.w / sw, 4 * L.h / sh));
+    // its own pixels, but no more than it needs (an .ai: 4 per design pixel; a PDF: the ppi picked)
+    const most = P.pdf ? P.pdf.photoScale : 4, biggest = P.pdf ? 12000 : 6000;
+    const k = Math.min(1, biggest / Math.max(sw, sh), Math.max(most * L.w / sw, most * L.h / sh));
     if (needCrop || k < 0.999) {
       const t = newCanvas(Math.max(1, Math.round(sw * k)), Math.max(1, Math.round(sh * k)));
       const tx = t.getContext('2d'); tx.imageSmoothingQuality = 'high';
       if (needCrop) tx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, t.width, t.height); else tx.drawImage(img, 0, 0, t.width, t.height);
       img = t;
     }
-    const name = await aiImage(P, img, { jpeg: !L.src?.__hasAlpha && !L.mask && !(L.fade && L.fade.type !== 'none') });
+    const opaque = !L.src?.__hasAlpha && !L.mask && !(L.fade && L.fade.type !== 'none');
+    // a PDF at Best quality keeps every photo lossless; Smaller file (and an .ai) packs photos like JPEGs
+    const name = await aiImage(P, img, { jpeg: opaque && (!P.pdf || P.pdf.small) });
     let body = aiDrawImage(name, -L.w / 2, -L.h / 2, L.w, L.h);
     if (L.frame) {
       let rule = 'nonzero';

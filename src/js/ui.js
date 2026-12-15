@@ -1522,7 +1522,10 @@ UI.openExport = function (layerOnly = false, format) {
     const bb = layer ? layerAABB(L) : firstAb;
     const px = `${z.W.toLocaleString()} × ${z.H.toLocaleString()} px`;
     let t;
-    if (ai) {
+    if (pdf) {
+      const r = Math.round(+rv || 300);
+      t = `Text, shapes and lines stay sharp at any size and print crisp. Photos go in at up to ${r} ppi (at their own resolution when that’s lower); shadows, glows and photo filters as pictures at ${r} ppi.`;
+    } else if (ai) {
       t = rv === 'auto'
         ? 'Shapes and text stay sharp vectors at any size. Shadows, glows and photo filters go in as pictures, about twice the design’s size; pick a ppi to make them sharper for print.'
         : `Shapes and text stay sharp vectors at any size. Shadows, glows and photo filters go in as pictures at ${Math.round(+rv)} ppi.`;
@@ -1536,7 +1539,7 @@ UI.openExport = function (layerOnly = false, format) {
     }
     resInfo.textContent = t;
     info.hidden = true;
-    pdfInfo.textContent = (st.pdfSmall ? 'Packed like a photo (JPEG): much smaller, good for email and screens.' : 'Lossless: every pixel exactly as designed. Best for printing.') +
+    pdfInfo.textContent = (st.pdfSmall ? 'Photos packed like JPEGs: much smaller, good for email and screens.' : 'Photos kept lossless, every pixel as designed. Best for printing.') +
       ' Each page is its artboard’s printed size' + (dpis.includes(96) ? '; an artboard made in pixels prints at 96 ppi (set a print size in the Artboard panel to change it).' : '.');
     if (exportBtn) {
       exportBtn.disabled = !layer && !n;

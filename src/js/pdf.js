@@ -26,6 +26,75 @@ async function deflateBytes(bytes) {
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 
+/* A PDF that stays sharp at any zoom and prints crisp: text, shapes and paths go in as vectors (the letters used
+   are embedded, so it shows right without the fonts), photos at their own resolution up to the ppi picked, and only
+   what has no vector form (shadows, glows, photo filters, fades) as pictures at that ppi. Built with the same
+   parts as the Illustrator export (aiexport.js). One page per artboard at its printed size. */
+async function buildVectorPDF(artboards, { ppi = 300, small = false, title = 'Oholio Design design', progress } = {}) {
+  const W = new AIWriter();
+  const catalog = W.reserve(), pages = W.reserve();
+  const kids = [];
+  const was = { ...AI_PICTURES };
+  RENDER_EXPORT.on = true;
+  try {
+    for (let n = 0; n < artboards.length; n++) {
+      const ab = artboards[n];
+      const dpi = abDPI(ab);
+      const k = 72 / dpi;                                            // design pixels → points
+      const s = clamp(+ppi || 300, PPI_MIN, PPI_MAX) / dpi;           // picture pixels per design pixel
+      Object.assign(AI_PICTURES, { base: s, cap: 12000, most: Math.max(6, s) });
+      const P = new AIPage(W, ab);
+      P.textMode = 'editable';
+      P.pdf = { photoScale: s, small };
+      const FX = new AIFonts(P);
+      const flip = `1 0 0 -1 0 ${aiN(ab.h)} cm`;
+      const blocks = [];
+      if (ab.background) blocks.push(`q ${flip} ${aiRGB(ab.background)} rg 0 0 ${aiN(ab.w)} ${aiN(ab.h)} re f Q`);
+      await withExportDetail(Math.max(ab.w, ab.h) * s, async () => {
+        for (const L of App.layers) {
+          if (L.ab !== ab.id || !L.visible) continue;
+          // parked beside the page (a reference, say): nothing of it would show, so it isn't packed in
+          const bb = layerAABB(L), m = aiFxPad(L) + 2;
+          if (bb.x - m > ab.x + ab.w || bb.x + bb.w + m < ab.x || bb.y - m > ab.y + ab.h || bb.y + bb.h + m < ab.y) continue;
+          let ops;
+          try { ops = await aiLayerOps(P, FX, L); }
+          catch (err) { console.warn('PDF export drew a layer as a picture:', L.name, err); ops = await aiRasterLayer(P, L, {}, Math.max(L.w, L.h) * 0.2); }
+          if (!ops) continue;
+          const alpha = clamp(L.opacity ?? 1, 0, 1), bm = AI_BLEND[L.blend];
+          if (alpha < 0.999 || bm) {
+            // see-through or blended: the layer as one group, so its parts don't show through each other
+            const form = await W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${aiN(ab.w)} ${aiN(ab.h)}] /Group << /S /Transparency /CS /DeviceRGB >> /Resources RES`, `${flip}\n${ops}`);
+            P.forms.push(form);
+            blocks.push(`q /${P.gs({ ca: alpha, bm })} gs /${P.name('XObject', 'Fm', form)} Do Q`);
+          } else blocks.push(`q ${flip}\n${ops}\nQ`);
+        }
+        await FX.finish();
+      });
+      const res = W.add(P.resDict());
+      for (const f of P.forms) W.objs[f].dict = W.objs[f].dict.replace('/Resources RES', `/Resources ${res} 0 R`);
+      // the design (in its own pixels) goes on the page as one form scaled to the printed size: gradients are laid
+      // out in the space of the form they're in, so they land exactly where they do in the design
+      const art = await W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${aiN(ab.w)} ${aiN(ab.h)}] /Matrix [${aiN(k)} 0 0 ${aiN(k)} 0 0] /Resources ${res} 0 R`, blocks.join('\n'));
+      const content = await W.stream('', '/Art Do');
+      const pw = aiN(ab.w * k), ph = aiN(ab.h * k);
+      kids.push(W.add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${pw} ${ph}] /TrimBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Art ${art} 0 R >> >> /Contents ${content} 0 R >>`));
+      progress?.((n + 1) / artboards.length);
+      await nextFrame();
+    }
+  } finally { RENDER_EXPORT.on = false; Object.assign(AI_PICTURES, was); }
+  W.set(pages, `<< /Type /Pages /Kids [${kids.map((r) => `${r} 0 R`).join(' ')}] /Count ${kids.length} >>`);
+  W.set(catalog, `<< /Type /Catalog /Pages ${pages} 0 R >>`);
+  const d = new Date(), pad = (v) => String(v).padStart(2, '0');
+  const info = W.add(`<< /Title ${aiText(title)} /Creator (Oholio Design) /Producer (Oholio Design) /CreationDate (D:${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}) >>`);
+  return new Blob([W.bytes(catalog, info)], { type: 'application/pdf' });
+}
+/* the PDF: sharp vectors (above); if that ever can't be made, each page as one picture (below) */
+async function makePDF(artboards, opts = {}) {
+  try { return await buildVectorPDF(artboards, opts); }
+  catch (err) { console.error('Vector PDF failed; making it from pictures instead:', err); return buildPDF(artboards, opts); }
+}
+
+/* each page as one picture */
 async function buildPDF(artboards, { quality, ppi, small, title = 'Oholio Design design', progress } = {}) {
   const old = quality ? PDF_QUALITY[quality] || PDF_QUALITY.print : null;
   if (ppi == null) ppi = old ? old.ppi : 300;
@@ -87,7 +156,7 @@ async function buildPDF(artboards, { quality, ppi, small, title = 'Oholio Design
     startObj(ids.content);
     push(`<< /Length ${enc.encode(stream).length} >>\nstream\n${stream}endstream\nendobj\n`);
     startObj(ids.image);
-    push(`<< /Type /XObject /Subtype /Image /Width ${P.pw} /Height ${P.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${P.filter}${P.parms} /Length ${P.img.total} >>\nstream\n`);
+    push(`<< /Type /XObject /Subtype /Image /Width ${P.pw} /Height ${P.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate true /Filter ${P.filter}${P.parms} /Length ${P.img.total} >>\nstream\n`);
     for (const piece of P.img) push(piece);
     push('\nendstream\nendobj\n');
   }

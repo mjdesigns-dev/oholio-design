@@ -192,6 +192,16 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.31.0
+
+- **PDFs are sharp now.** A PDF export used to turn each page into one big picture, so text and shapes became pixels and looked soft or jagged, especially zoomed in or in Preview. Now a PDF is a real vector PDF, like one from Illustrator or InDesign:
+  - Text, shapes and lines stay sharp at any zoom and print crisp. The text can be searched and copied, and the fonts are embedded so it looks right on any computer.
+  - Photos go in at their own resolution, up to the ppi you pick (300 is right for print). Shadows, glows and photo filters go in as pictures at that ppi.
+  - **Best quality** keeps photos lossless. **Smaller file** packs photos like JPEGs, for email and screens.
+  - Pictures in the PDF are marked to be smoothed, so viewers no longer show them with blocky edges.
+  - Layers parked beside a page (outside the artboard) are left out of that page, so the file is smaller.
+- **Bold in fonts without a bold face.** When a font only has a regular style and you set it to bold, Oholio Design thickens the letters on screen. PDF and Illustrator exports now thicken them the same way, so the text keeps its weight.
+
 ## What's new in v0.30.0
 
 - **Finder opens on your export.** When an export finishes, a Finder window opens on the folder it went to, with the new file selected. This works for every export: PNG, JPG, SVG, PDF, Photoshop and Illustrator. When several files export at once (each artboard as its own file, say), Finder opens on that folder with the first one selected. Cancelling the save box opens nothing.
