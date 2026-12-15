@@ -192,6 +192,10 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.30.0
+
+- **Finder opens on your export.** When an export finishes, a Finder window opens on the folder it went to, with the new file selected. This works for every export: PNG, JPG, SVG, PDF, Photoshop and Illustrator. When several files export at once (each artboard as its own file, say), Finder opens on that folder with the first one selected. Cancelling the save box opens nothing.
+
 ## What's new in v0.29.0
 
 - **Add an artboard on any side.** With the **Artboard** tool (⇧O), the selected artboard shows a round **+** on each side: top, right, bottom and left. Click one to add a new artboard the same size on that side, with the usual gap. Point at a **+** first and a dashed outline shows where the new artboard will go.

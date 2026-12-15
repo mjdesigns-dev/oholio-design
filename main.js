@@ -259,15 +259,26 @@ async function saveDirFor(near) {
   }
   return app.getPath('documents');
 }
-// always through the save box: the window never names a path to write
-ipcMain.handle('save-file', async (_e, { defaultName, near, filters, data, token, thumb }) => {
+/* files saved through a save box or into an Export Here folder: the only files the window can ask to show in Finder */
+const savedPaths = new Set();
+// always through the save box: the window never names a path to write. reveal: show it in Finder once it's written
+ipcMain.handle('save-file', async (_e, { defaultName, near, filters, data, token, thumb, reveal }) => {
   const res = await dialog.showSaveDialog(win, { defaultPath: path.join(await saveDirFor(near), path.basename(String(defaultName || 'Untitled'))), filters });
   if (res.canceled || !res.filePath) return null;
   const target = res.filePath;
   lastSaveDir = path.dirname(target);
   if (token) await writeAtomicFrom(target, await takeUpload(token)); else await fs.writeFile(target, toBuffer(data));
   if (isProject(target)) { app.addRecentDocument(target); if (thumb) designIcon({ path: target, id: null, updated: Date.now() }, thumb); }
+  savedPaths.add(target);
+  if (reveal) shell.showItemInFolder(target);
   return { path: target };
+});
+// an export is done: Finder opens on it (the file selected)
+ipcMain.handle('show-saved', async (_e, p) => {
+  p = String(p || '');
+  if (!savedPaths.has(p)) return false;
+  shell.showItemInFolder(p);
+  return true;
 });
 ipcMain.handle('open-file', async (_e, { filters }) => {
   const res = await dialog.showOpenDialog(win, { properties: ['openFile'], ...(Array.isArray(filters) && filters.length ? { filters } : {}) });
@@ -294,6 +305,7 @@ ipcMain.handle('write-file', async (_e, { dir, name, data, token }) => {
   const safe = path.basename(String(name));
   const target = path.join(dir, safe);
   if (token) await writeAtomicFrom(target, await takeUpload(token)); else await fs.writeFile(target, toBuffer(data));
+  savedPaths.add(target);
   return { path: target };
 });
 ipcMain.on('set-dirty', (_e, d) => { dirty = !!d; win?.setDocumentEdited?.(dirty); });

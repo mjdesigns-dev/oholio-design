@@ -288,13 +288,17 @@ const IO = {
       if (files.length > 1) {
         const dir = await window.oholiNative.chooseFolder({ near: IO.near() });
         if (!dir) return null;
-        for (const f of files) await window.oholiNative.writeFile(dir, f.name, ...(await nativeFileData(f.blob)));
+        let first = null;
+        for (const f of files) { const r = await window.oholiNative.writeFile(dir, f.name, ...(await nativeFileData(f.blob))); first = first || r?.path; }
         toast(`Exported ${files.length} ${label}`, 'ok');
+        // Finder opens on the folder, the first one selected
+        if (first) window.oholiNative.showSaved?.(first).catch(() => {});
       } else {
         const f = files[0];
         const ext = f.name.split('.').pop();
         const [data, token] = await nativeFileData(f.blob);
-        const res = await window.oholiNative.saveFile({ defaultName: f.name, near: IO.near(), filters: [{ name: ext.toUpperCase(), extensions: [ext] }], data, token });
+        // reveal: Finder opens on the file once it's written
+        const res = await window.oholiNative.saveFile({ defaultName: f.name, near: IO.near(), filters: [{ name: ext.toUpperCase(), extensions: [ext] }], data, token, reveal: true });
         if (res) toast(`Exported ${res.path.split(/[\\/]/).pop()}`, 'ok');
       }
       return files;
