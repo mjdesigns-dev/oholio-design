@@ -169,7 +169,7 @@ const toBuffer = (data) => {
 /* A file the window asked to open. Big Illustrator files, PDFs and Photoshop files (they can be gigabytes) aren't read here: the
    window gets their name and size and reads just the parts it needs with read-file-range, so the whole file never
    has to fit through to the window or sit in memory at once. */
-const LAZY_EXTS = ['.ai', '.pdf', '.psd', '.od', '.oholi', '.ochre', '.json'];
+const LAZY_EXTS = ['.ai', '.pdf', '.psd', '.idml', '.indd', '.od', '.oholi', '.ochre', '.json'];
 const LAZY_FROM = 32 * 1024 * 1024;            // bigger than this: read in parts
 const TOO_BIG = 200 * 1024 * 1024;             // pictures bigger than this can't be sent to the window in one go
 const openedPaths = new Set();                 // files the person picked, which the window may read parts of
@@ -196,6 +196,33 @@ ipcMain.handle('read-file-range', async (_e, { path: p, start, end }) => {
   const buf = Buffer.allocUnsafe(len);
   const { bytesRead } = await h.fh.read(buf, 0, len, start);
   return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
+});
+/* The pictures an InDesign file links to (see indesign.js). Links hold the path on the computer that made the file,
+   so each is looked for next to the file the person opened: by its last folders and name, in a Links folder, and
+   where the link points. Only picture and graphic files are looked for, and only those found can then be read. */
+const LINK_EXTS = /\.(png|jpe?g|gif|webp|bmp|tiff?|psd|pdf|ai|eps|svg|heic|avif|idml)$/i;
+ipcMain.handle('find-links', async (_e, { from, links }) => {
+  const out = {};
+  if (typeof from !== 'string' || !path.isAbsolute(from)) return out;
+  const dir = path.dirname(from);
+  for (const uri of (Array.isArray(links) ? links : []).slice(0, 5000)) {
+    let p = String(uri || '').replace(/^file:/i, '');
+    try { p = decodeURIComponent(p); } catch (_) { /* as written */ }
+    const segs = p.split(/[\\/]+/).filter((x) => x && x !== '.' && x !== '..');
+    const base = segs[segs.length - 1] || '';
+    if (!LINK_EXTS.test(base)) continue;
+    const cands = [];
+    for (let k = 1; k <= Math.min(4, segs.length); k++) cands.push(path.join(dir, ...segs.slice(-k)));
+    cands.push(path.join(dir, 'Links', base));
+    if (process.platform !== 'win32' && p.startsWith('/')) cands.push(path.join('/', ...segs));
+    for (const c of cands) {
+      try {
+        const st = await fs.stat(c);
+        if (st.isFile() && st.size > 0) { openedPaths.add(c); out[uri] = { path: c, size: st.size }; break; }
+      } catch (_) { /* not there */ }
+    }
+  }
+  return out;
 });
 /* Illustrator's own data inside an .ai file the person opened (see ainative.js) */
 let aiNativeLib = null;
@@ -1975,7 +2002,7 @@ async function openFromSystem(p) {
 }
 app.on('open-file', (e, p) => { e.preventDefault(); openFromSystem(p); });
 // Windows passes the file on the command line. A second copy hands it to the one already open, then quits.
-const OPENABLE = ['.od', '.oholi', '.ochre', '.ai', '.pdf', '.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.psd'];
+const OPENABLE = ['.od', '.oholi', '.ochre', '.ai', '.pdf', '.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.psd', '.idml', '.indd'];
 const fileArgs = (argv) => argv.slice(1).filter((a) => a && !a.startsWith('-') && OPENABLE.includes(path.extname(a).toLowerCase()) && fsSync.existsSync(a));
 let secondCopy = false;
 if (!isMac && app.isPackaged) {

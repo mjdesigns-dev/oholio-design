@@ -192,6 +192,18 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.27.0
+
+- **Open InDesign files.** In Finder, right-click an .idml or .indd file and choose **Open With › Oholio Design**, or use **File › Open…**, or drag it onto the home screen. InDesign stays the default app for these files.
+- **IDML files open fully editable**, the same way Affinity opens them. IDML is the copy InDesign saves with **File › Save As…**, **Format: InDesign Markup (IDML)**.
+  - **Every page** becomes an artboard the same size. Print documents show their size in inches.
+  - **Text** stays editable, with each paragraph's font, size, weight, color, line spacing, letter spacing, alignment and spacing. It flows through columns and linked text frames, and around pictures with text wrap, the way it's set in InDesign. Text the same style carries on in one text box.
+  - **Shapes**: rectangles (rounded corners too), ellipses, polygons and lines come in with their fill, gradient and stroke.
+  - **Pictures** come in cropped by their frames: photos, PDFs, Illustrator files, PSDs, TIFFs and SVGs. Pictures saved inside the file come with it. Linked pictures are found next to the file, in its **Links** folder, or where the link points. A picture that can't be found shows as an outline with an X, and the note lists it.
+  - **Master pages** (headers, footers, page numbers), groups, hidden layers, opacity, blend modes and drop shadows carry over.
+  - If a font isn't on your Mac, the note says which one was used instead.
+- **.indd files** are closed to every app except InDesign (Affinity can't open them either), so Oholio Design opens the page previews InDesign saves inside them, as pictures, with a note on how to get the editable IDML. If an .idml with the same name sits next to the .indd, that opens instead. Even huge .indd files open in seconds.
+
 ## What's new in v0.26.0
 
 - **Open Photoshop files.** In Finder, right-click a .psd file and choose **Open With › Oholio Design**, or drag it onto Oholio Design in the Dock. **File › Open…** and dragging onto the home screen work too. Photoshop stays the default app for .psd files; Oholio Design is offered as an option.

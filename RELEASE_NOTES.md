@@ -1,6 +1,6 @@
-- Open Photoshop files: right-click a .psd in Finder › Open With › Oholio Design (Photoshop stays the default)
-- Text stays editable, shapes come in as shapes, folders as groups, Photoshop artboards as artboards
-- Masks, clipping masks, overlays, shadows, opacity and blend modes carry over; a note lists anything that can't
-- Drop a PSD onto an open design to place it as a group
+- Open InDesign files: right-click an .idml or .indd in Finder › Open With › Oholio Design
+- IDML opens fully editable: every page, text flowing through frames and columns, shapes, pictures, master pages
+- Linked pictures are found next to the file or in its Links folder; missing ones are listed
+- .indd files show the page previews InDesign saves inside them, with a note on getting the editable IDML
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

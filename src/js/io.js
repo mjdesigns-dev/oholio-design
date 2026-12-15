@@ -27,8 +27,8 @@ const IO = {
     if (isNative()) {
       // On a Mac every file can be picked: macOS matches a list of extensions to file types and can grey out files
       // (like .ai when several apps claim it) that it pairs with a different type. Anything unreadable gets a note.
-      const kinds = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ai', 'pdf', 'psd', PROJECT_EXT, 'oholi', 'ochre', 'json'];
-      const filters = isMac ? [] : [{ name: 'Images, Photoshop and Illustrator files, PDFs and Oholio Design projects', extensions: kinds }, { name: 'All files', extensions: ['*'] }];
+      const kinds = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ai', 'pdf', 'psd', 'idml', 'indd', PROJECT_EXT, 'oholi', 'ochre', 'json'];
+      const filters = isMac ? [] : [{ name: 'Images, Photoshop, Illustrator and InDesign files, PDFs and Oholio Design projects', extensions: kinds }, { name: 'All files', extensions: ['*'] }];
       const f = await window.oholiNative.openFile({ filters });
       if (f) await IO.handleBlob(IO.fromNative(f), f.name, f.path);
       return;
@@ -46,6 +46,8 @@ const IO = {
     if (blob && !(blob instanceof Blob)) {
       // a very big file from the desktop app: projects, Illustrator files and PDFs are read in parts; anything else is too big
       if (blob.lazy && /\.(od|oholi|ochre|json)$/.test(lower)) return IO.openProjectSource(pdfSourceFromPath(blob.path, blob.size), path);
+      if (blob.lazy && /\.idml$/.test(lower)) return openIDMLFile(blob, name, path);
+      if (blob.lazy && /\.indd$/.test(lower)) return openINDDFile(blob, name, path);
       if (blob.lazy && /\.psd$/.test(lower)) {
         if (!App.doc || UI.homeOpen() || (path && !at)) await openPSDFile(blob, name, path);
         else await placePSDFile(blob, name, at);
@@ -78,6 +80,9 @@ const IO = {
       else await placeVectorFile(src, name, at);
       return;
     }
+    // InDesign files: IDML opens as a design you can edit; .indd (closed to other apps) shows its page previews
+    if (/\.idml$/.test(lower)) { await openIDMLFile(blob, name, path); return; }
+    if (/\.indd$/.test(lower)) { await openINDDFile(blob, name, path); return; }
     // Photoshop files: opened as a new design, or placed into the open one when dropped onto it (see psdimport.js)
     if (/\.psd$/.test(lower) || blob.type === 'image/vnd.adobe.photoshop') {
       if (!App.doc || UI.homeOpen() || (path && !at)) await openPSDFile(blob, name, path);

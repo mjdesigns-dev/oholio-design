@@ -1,7 +1,7 @@
 // Oholio Design — preload: the small, explicit bridge between the window and the computer
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('oholiNative', {
   platform: process.platform,
@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('oholiNative', {
   openFile: (opts) => ipcRenderer.invoke('open-file', opts),
   readPath: (p) => ipcRenderer.invoke('read-path', p),
   readFileRange: (opts) => ipcRenderer.invoke('read-file-range', opts),
+  findLinks: (opts) => ipcRenderer.invoke('find-links', opts),
+  // where a file dropped on the window lives (so an InDesign file's linked pictures can be found next to it)
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file) || null; } catch (_) { return null; } },
   aiNative: (path) => ipcRenderer.invoke('ai-native', path),
   designPlace: (o) => ipcRenderer.invoke('design-place', o),
   uploadBegin: () => ipcRenderer.invoke('upload-begin'),
