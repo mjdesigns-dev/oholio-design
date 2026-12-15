@@ -127,6 +127,26 @@ function nextArtboardSpot(w, h) {
   const right = list.reduce((m, a) => (a.x + a.w > m.x + m.w ? a : m), list[0]);
   return { x: right.x + right.w + Math.max(80, Math.round(Math.min(w, h) * 0.12)), y: right.y };
 }
+/* a spot for a new w×h artboard beside artboard a (side: top, right, bottom or left), the usual gap away; if another
+   artboard is in the way, it goes past that one, further the same way */
+function artboardSpotBeside(a, side, w = a.w, h = a.h) {
+  const gap = Math.max(80, Math.round(Math.min(w, h) * 0.12)), m = gap / 2 - 1;
+  const r = { x: a.x, y: a.y, w, h };
+  if (side === 'right') r.x = a.x + a.w + gap;
+  else if (side === 'left') r.x = a.x - gap - w;
+  else if (side === 'bottom') r.y = a.y + a.h + gap;
+  else r.y = a.y - gap - h;
+  const near = (b) => r.x < b.x + b.w + m && b.x < r.x + r.w + m && r.y < b.y + b.h + m && b.y < r.y + r.h + m;
+  for (let i = 0; i < 500; i++) {
+    const b = App.doc.artboards.find(near);
+    if (!b) break;
+    if (side === 'right') r.x = b.x + b.w + gap;
+    else if (side === 'left') r.x = b.x - gap - w;
+    else if (side === 'bottom') r.y = b.y + b.h + gap;
+    else r.y = b.y - gap - h;
+  }
+  return { x: Math.round(r.x), y: Math.round(r.y) };
+}
 const abCenter = (a = AB()) => ({ x: a.x + a.w / 2, y: a.y + a.h / 2 });
 const abMin = (a = AB()) => Math.min(a.w, a.h);
 function layersOf(abId) { return App.layers.filter((l) => l.ab === abId); }

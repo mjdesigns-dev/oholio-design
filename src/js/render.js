@@ -45,7 +45,7 @@ function requestRender() {
 /* ---------- view ---------- */
 function fitView(which = 'active', pad = 48) {
   if (!App.doc || !Stage.w) return;
-  const b = which === 'all' ? unionBounds(App.doc.artboards) : AB();
+  const b = which && typeof which === 'object' ? which : which === 'all' ? unionBounds(App.doc.artboards) : AB();
   const r = typeof ViewAids !== 'undefined' && ViewAids.rulers ? RULER : 0;
   const availH = Stage.h - DOCK_SPACE - r, availW = Stage.w - r;
   const z = Math.min((availW - pad * 2) / b.w, (availH - pad * 1.5) / b.h);
@@ -804,6 +804,23 @@ function handlesFor(L) {
   out.push({ id: 'rot', x: rs.x, y: rs.y });
   return out;
 }
+/* the four + buttons around an artboard (screen points), just outside the middle of each side */
+const AB_ADD_R = 12, AB_ADD_OFF = 25, AB_ADD_TOP = 28;   // the top one sits a little higher, above the artboard's name
+function abAddButtons(ab) {
+  const p0 = docToScreen(ab.x, ab.y), p1 = docToScreen(ab.x + ab.w, ab.y + ab.h);
+  const cx = (p0.x + p1.x) / 2, cy = (p0.y + p1.y) / 2;
+  return [
+    { side: 'top', x: cx, y: p0.y - AB_ADD_TOP },
+    { side: 'right', x: p1.x + AB_ADD_OFF, y: cy },
+    { side: 'bottom', x: cx, y: p1.y + AB_ADD_OFF },
+    { side: 'left', x: p0.x - AB_ADD_OFF, y: cy },
+  ];
+}
+function abAddButtonAt(p) {
+  if (App.tool !== 'artboard' || !App.artboardSelected || !App.doc) return null;
+  const ab = AB();
+  return ab ? abAddButtons(ab).find((b) => Math.hypot(p.x - b.x, p.y - b.y) <= AB_ADD_R + 3)?.side || null : null;
+}
 function handlesForBox(bb, { rotate = true, sides = false } = {}) {
   const ids = sides ? ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] : ['nw', 'ne', 'se', 'sw'];
   const out = ids.map((id) => {
@@ -860,6 +877,28 @@ function drawOverlays(ctx) {
     const p0 = docToScreen(selAB.x, selAB.y), p1 = docToScreen(selAB.x + selAB.w, selAB.y + selAB.h);
     ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
     if (App.tool === 'artboard') for (const h of handlesForBox(selAB, { rotate: false, sides: true })) drawHandle(ctx, h, 0, accent);
+  }
+  // with the Artboard tool: a + on each side adds an artboard there (pointed at, it shows where the new one goes)
+  if (selAB && App.tool === 'artboard' && !(typeof Drag !== 'undefined' && Drag.mode)) {
+    const over = Stage.abAdd || null;
+    if (over) {
+      const s = artboardSpotBeside(selAB, over);
+      const a = docToScreen(s.x, s.y), b = docToScreen(s.x + selAB.w, s.y + selAB.h);
+      ctx.fillStyle = rgba(accent, 0.06); ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.setLineDash([6, 5]); ctx.strokeStyle = rgba(accent, 0.75); ctx.lineWidth = 1.5;
+      ctx.strokeRect(a.x + 0.5, a.y + 0.5, b.x - a.x, b.y - a.y); ctx.setLineDash([]);
+    }
+    for (const btn of abAddButtons(selAB)) {
+      const on = btn.side === over;
+      ctx.beginPath(); ctx.arc(btn.x, btn.y, AB_ADD_R, 0, Math.PI * 2);
+      ctx.fillStyle = on ? accent : dark ? '#24262f' : '#ffffff';
+      ctx.shadowColor = 'rgba(16, 18, 32, 0.18)'; ctx.shadowBlur = on ? 10 : 6; ctx.shadowOffsetY = 1;
+      ctx.fill();
+      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      ctx.strokeStyle = on ? accent : rgba(accent, 0.55); ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(btn.x - 5.5, btn.y); ctx.lineTo(btn.x + 5.5, btn.y); ctx.moveTo(btn.x, btn.y - 5.5); ctx.lineTo(btn.x, btn.y + 5.5);
+      ctx.strokeStyle = on ? '#ffffff' : accent; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt';
+    }
   }
 
   // hover

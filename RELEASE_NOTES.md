@@ -1,7 +1,6 @@
-- Tabs: open several designs at once and switch between them; each keeps its own undo, selection and zoom
-- + in the tab row starts a new design, opens a file, or opens a recent design
-- Close a tab with ×, ⌘W or a middle-click; switch with Control-Tab; double-click to rename; drag to reorder
-- Opening a design that's already open shows its tab
-- Exports and Save a Copy now start in the design's own folder, so exports land next to the design file
+- Artboard tool: a + on each side of the selected artboard adds a new one there, the same size
+- Point at a + to see a dashed outline of where the new artboard goes
+- Never overlaps another artboard: if the spot is taken, it goes just past it
+- Added on the right or below comes after it in the page order; on the left or above, before it
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

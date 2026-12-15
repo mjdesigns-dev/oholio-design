@@ -33,7 +33,7 @@ function initTools() {
   cv.addEventListener('pointermove', onPointerMove);
   cv.addEventListener('pointerup', onPointerUp);
   cv.addEventListener('pointercancel', onPointerUp);
-  cv.addEventListener('pointerleave', () => { if (Stage.pointer) Stage.pointer.inside = false; if (!Drag.mode) App.hoverId = null; requestRender(); });
+  cv.addEventListener('pointerleave', () => { if (Stage.pointer) Stage.pointer.inside = false; if (!Drag.mode) App.hoverId = null; Stage.abAdd = null; requestRender(); });
   cv.addEventListener('wheel', onWheel, { passive: false });
   cv.addEventListener('dblclick', onDoubleClick);
   cv.addEventListener('contextmenu', onContextMenu);
@@ -78,6 +78,7 @@ function setTool(t) {
   if (t === 'crop') { const L = selectedLayer(); if (L && L.type === 'image' && !App.crop) startCrop(L, true); }
   UI.refreshDock?.();
   UI.refreshOptions?.();
+  UI.refreshHint?.();
   if (selectedLayer()?.type === 'image') UI.refreshProps?.(true);
   updateCursor();
   requestRender();
@@ -341,8 +342,10 @@ function onPointerMove(e) {
       const cur = h ? handleCursor({ id: 'x', ux: h.ux, uy: h.uy }, getLayer(App.crop.id).rot) : 'move';
       if (cur !== Drag.cursor) { Drag.cursor = cur; Stage.canvas.style.cursor = cur; }
     } else if (App.tool === 'artboard' && App.artboardSelected) {
-      const h = hitHandles(handlesForBox(AB(), { rotate: false, sides: true }), p);
-      Stage.canvas.style.cursor = h ? handleCursor(h) : 'crosshair';
+      const side = abAddButtonAt(p);
+      if (side !== (Stage.abAdd || null)) { Stage.abAdd = side; requestRender(); }
+      const h = side ? null : hitHandles(handlesForBox(AB(), { rotate: false, sides: true }), p);
+      Stage.canvas.style.cursor = side ? 'pointer' : h ? handleCursor(h) : 'crosshair';
     } else if (App.tool === 'pen' || App.tool === 'curve') {
       const L = App.tool === 'curve' ? directLayer() : null;
       const cur = App.tool === 'pen' ? (!App.pen ? penHoverCursor(p) : null)
@@ -618,6 +621,8 @@ function selectArtboard(ab) {
 }
 function downArtboard(e, p, d) {
   const cur = AB();
+  const side = abAddButtonAt(p);
+  if (side && cur) { Drag.mode = null; Stage.abAdd = null; addArtboardBeside(cur, side); return; }
   if (App.artboardSelected && cur) {
     const h = hitHandles(handlesForBox(cur, { rotate: false, sides: true }), p);
     if (h) { Drag.mode = 'abResize'; Drag.handle = h; Drag.ab0 = { ...cur }; return; }
@@ -683,12 +688,24 @@ function addArtboard(opts = {}) {
   const w = opts.w || a.w, h = opts.h || a.h;
   const spot = opts.x != null ? { x: opts.x, y: opts.y } : nextArtboardSpot(w, h);
   const ab = makeArtboard({ name: `Artboard ${App.doc.artboards.length + 1}`, x: spot.x, y: spot.y, w, h, background: opts.background !== undefined ? opts.background : (a.background || '#ffffff'), dpi: a.dpi || 0, unit: a.unit || (a.dpi ? abUnit(a) : null) });
-  App.doc.artboards.push(ab);
+  if (opts.at != null) App.doc.artboards.splice(clamp(opts.at, 0, App.doc.artboards.length), 0, ab);
+  else App.doc.artboards.push(ab);
   App.doc.active = ab.id;
   App.sel = []; App.artboardSelected = true;
   commit('Add artboard');
   UI.refreshAll();
   if (!opts.noFit) fitView('all');
+  return ab;
+}
+/* a + beside an artboard: a new one the same size on that side. In the page order it comes after this one
+   (right, below) or before it (left, above). The view only moves if the new one would be off screen. */
+function addArtboardBeside(a, side) {
+  const spot = artboardSpotBeside(a, side);
+  const i = App.doc.artboards.indexOf(a);
+  const ab = addArtboard({ x: spot.x, y: spot.y, w: a.w, h: a.h, at: side === 'left' || side === 'top' ? i : i + 1, noFit: true });
+  const p0 = docToScreen(ab.x, ab.y), p1 = docToScreen(ab.x + ab.w, ab.y + ab.h), m = AB_ADD_TOP + AB_ADD_R + 4;
+  const r = typeof ViewAids !== 'undefined' && ViewAids.rulers ? RULER : 0;
+  if (p0.x < r + m || p0.y < r + m || p1.x > Stage.w - m || p1.y > Stage.h - DOCK_SPACE - m) fitView(unionBounds([a, ab]), 72);
   return ab;
 }
 function duplicateArtboard() {

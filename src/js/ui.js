@@ -420,7 +420,8 @@ UI.refreshDocInfo = function () {
 };
 UI.refreshHint = function () {
   const h = $('#stageHint');
-  h.hidden = !App.doc || App.layers.length > 0;
+  // (not with the Artboard tool: it would sit over the + below the artboard)
+  h.hidden = !App.doc || App.layers.length > 0 || App.tool === 'artboard';
   h.innerHTML = `${logoImg('hint-logo')}<div><strong>Your canvas is ready.</strong><span>Drop in a photo, press T for text, or add shapes and icons from Elements.</span></div>`;
 };
 UI.setCoords = function (d) { if (App.doc) $('#coords').textContent = `${Math.round(d.x - AB().x)}, ${Math.round(d.y - AB().y)} px`; };
@@ -458,7 +459,7 @@ UI.refreshOptions = function () {
     }
     case 'artboard':
       bar.append(textButton('Add artboard', () => addArtboard(), 'btn-small', 'plus'), textButton('Duplicate', () => duplicateArtboard(), 'btn-small', 'duplicate'), textButton('Delete', () => deleteArtboard(), 'btn-small', 'trash'),
-        hint('Drag on empty canvas to draw an artboard · drag an artboard to move it with its layers'));
+        hint('Click a + beside the artboard to add one on that side · drag on empty canvas to draw an artboard · drag an artboard to move it with its layers'));
       break;
     case 'crop': {
       if (!App.crop) { bar.append(hint('Click a photo to crop it. Double-clicking a photo with Select also crops.')); break; }
