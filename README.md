@@ -192,6 +192,32 @@ The **Elements** panel works like Photos: search at the top, then categories wit
 - **Satoshi** (the interface font): Oholio Design uses your installed copy. If it isn't installed, Oholio Design downloads it once from Fontshare on first launch and keeps it for offline use. Until then the interface falls back to Plus Jakarta Sans.
 - 29 open-license design fonts ship inside the app, so designs look the same on any computer.
 
+## What's new in v0.33.0
+
+- **SVGs come in as vectors you can recolor.** Upload, drop, open or paste an SVG and every shape stays a real vector instead of a picture.
+  - Select it and the **Colors** section lists every **Fill** color and every **Outline** color separately. Outlines show as rings so you can tell them apart.
+  - Click a color, then change it with the color picker, a hex code or a Brand Kit color. Every part painted that color changes, and fills and outlines never affect each other. Double-click a color to go straight to the picker.
+  - **Outline width** makes the outlines thicker or thinner and keeps their proportions. An SVG without outlines gets them when you drag it up.
+  - **Fill** turns fills on or off. An outline-only icon gets a light fill in its own color, which you can then change.
+  - **Recolor with Brand Kit** recolors all the fills at once.
+- **The SVG looks like it did.** The importer keeps:
+  - gradients
+  - see-through parts
+  - dashed lines and cut-outs
+  - reused symbols
+  - styles from the file's own stylesheet
+  - text, which becomes real, editable text in the closest font you have; a word in another color becomes its own text layer
+  - pictures inside the file
+- **Effects that can't be edited come in as pictures, in place, so nothing is lost:**
+  - blurs and shadows
+  - masks
+  - clipping that cuts something
+  - gradient outlines
+- A small icon (a 24 px SVG, say) becomes a useful size. When it's placed it fits on the artboard, and when it's opened on its own it gets a 1000 px design. It stays sharp because it's vector.
+- **SVG code you copy from Figma or Illustrator** ("Copy as SVG") can be pasted with Cmd+V and comes in as vectors too.
+- **Uploads:** SVGs are kept there as before, now with a sharp thumbnail, and clicking one places it as vectors again. Drop an SVG onto a photo frame (or add it with an empty frame selected) and it fills the frame as a sharp picture.
+- **Safe:** nothing in an SVG file can run (scripts, links, animations), and nothing is loaded from the internet.
+
 ## What's new in v0.32.0
 
 - **PNGs at their best.** Export now starts on a new **Best** resolution: 300 ppi (print quality), or the design's own ppi when that's higher.

@@ -829,6 +829,7 @@ function buildMultiProps(box, Ls) {
     name.addEventListener('change', () => { App.groups[g].name = name.value.trim() || App.groups[g].name; commit('Rename group'); UI.refreshLayers(); });
     box.append(section('Group', name, row(textButton('Ungroup', () => Actions.ungroup(), 'btn-small', 'ungroup'))));
   } else box.append(section('Group', row(textButton('Group layers', () => Actions.group(), 'btn-small btn-primary', 'group'), el('span', { class: 'help' }, MOD + 'G'))));
+  if (Ls.some((l) => ['vector', 'shape', 'text'].includes(l.type))) { const cs = paintColorsSection(Ls); if (cs) box.append(cs); }
   const clipOK = Ls.length === 2 && Ls.some((l) => l.type === 'image' && !l.drawing) && Ls.some((l) => ['shape', 'vector', 'text'].includes(l.type));
   if (clipOK) box.append(section('Clip', textButton('Clip photo with shape', () => Actions.clip(), 'btn-primary btn-block', 'clip'), el('p', { class: 'help' }, `The shape becomes the photo’s frame (${MOD}7). Release it any time from the photo’s Frame section.`)));
   const pathOK = Ls.length === 2 && Ls.some((l) => l.type === 'text') && Ls.some((l) => l.type === 'vector' || l.type === 'shape');
@@ -1033,26 +1034,7 @@ function buildVectorProps(box, L) {
       colorField({ label: 'Color', get: () => p.stroke || '#14173a', set: (v) => { p.stroke = v; p.seam = false; if (!p.strokeWidth) p.strokeWidth = 2 / sc; }, commitLabel: 'Stroke' }),
       segmented({ label: 'Ends', options: [['round', 'Round'], ['butt', 'Flat'], ['square', 'Square']], get: () => p.cap || 'round', set: (v) => { p.cap = v; }, commitLabel: 'Stroke ends' }),
       segmented({ label: 'Style', options: [[0, 'Solid'], [2, 'Dashed'], [0.01, 'Dotted']], get: () => p.dash || 0, set: (v) => { p.dash = v; if (v === 0.01) p.cap = 'round'; }, commitLabel: 'Stroke style' })));
-  } else {
-    const cols = vectorColors(L);
-    const grid = el('div', { class: 'recolor' });
-    for (const c of cols) {
-      const inp = el('input', { type: 'color', class: 'color-native', value: c, 'aria-label': 'Recolor ' + c });
-      let cur = c;
-      inp.addEventListener('input', () => { recolorVector(L, cur, inp.value); cur = inp.value; requestRender(); });
-      inp.addEventListener('change', () => { commit('Recolor'); UI.refreshProps(true); });
-      grid.append(el('label', { class: 'recolor-swatch', style: { '--c': c }, title: c.toUpperCase() }, inp));
-    }
-    const kit = brandKit().colors;
-    box.append(section('Recolor', grid, el('p', { class: 'help' }, 'Click a swatch to change every area of that color.'),
-      textButton('Recolor with Brand Kit', () => { cols.forEach((c, i) => recolorVector(L, c, kit[i % kit.length])); commit('Recolor'); UI.refreshProps(true); requestRender(); }, 'btn-small', 'brand')));
-    const off = L.paths.every((p) => p.noFill);
-    const first = L.paths.find((p) => p.stroke && !p.seam && p.strokeWidth > 0);
-    box.append(section('Fill & outline',
-      segmented({ label: 'Fill', options: [['on', 'Filled'], ['off', 'No fill']], get: () => (L.paths.every((p) => p.noFill) ? 'off' : 'on'), set: (v) => { setVectorFillOff(L, v === 'off'); UI.refreshProps(true); }, commitLabel: 'Fill' }),
-      slider({ label: 'Outline width', min: 0, max: 40, hardMax: 1000, get: () => (first ? first.strokeWidth * sc : 0), set: (v) => { for (const p of L.paths) { if (!p.stroke || p.seam) p.stroke = p.fill?.color || '#14173a'; p.seam = false; p.strokeWidth = v / sc; touchPath(p); } }, suffix: 'px', commitLabel: 'Outline' }),
-      off ? el('p', { class: 'help' }, 'Each outline keeps its color. Change colors with Recolor above.') : null));
-  }
+  } else box.append(paintColorsSection([L], { fillToggle: true }));
   box.append(section('Vector', el('div', { class: 'cut-grid' },
     textButton('Edit points', () => { setTool('direct'); App.direct = { id: L.id, nodes: [] }; requestRender(); }, '', 'direct'),
     textButton('Simplify…', () => openSimplify(L), '', 'simplify'),
@@ -1061,6 +1043,107 @@ function buildVectorProps(box, L) {
     textButton('Convert to pixels', () => Actions.rasterize(L), '', 'image'),
     textButton('Export SVG', () => UI.openExport(false, 'svg'), '', 'svg'))));
   buildBlendSection(box, L);
+}
+/* Colors: every fill color and every outline color of the selection is a swatch (an outline shows as a ring).
+   Click one, then change it with the picker, a hex code or a Brand Kit color: every part painted that color
+   changes with it, fills and outlines separately. Double-click a swatch to go straight to the picker. */
+function paintColorsSection(Ls, { fillToggle = false } = {}) {
+  const pal = paintPalette(Ls);
+  const vecs = Ls.filter((l) => l.type === 'vector' && !l.locked);
+  if (!pal.fills.length && !pal.strokes.length && !vecs.length) return null;
+  const swatches = [];
+  let pick = null, targets = null;
+  const kindName = (k) => (k === 'fill' ? 'Fill' : 'Outline');
+  const field = colorField({
+    label: 'Fill color',
+    get: () => pick?.color || '#000000',
+    set: (v) => {
+      if (!pick) return;
+      if (!targets) targets = paintTargets(Ls, pick.kind, pick.color);
+      for (const t of targets) t(v);
+      pick.color = v;
+      pick.el.style.setProperty('--c', v);
+      pick.el.title = v.toUpperCase();
+      UI.paintPick = { kind: pick.kind, color: v };
+    },
+    commitLabel: 'Recolor',
+  });
+  const fieldLabel = field.querySelector('.ctl-top label');
+  const choose = (sw) => {
+    pick = sw; targets = null;
+    UI.paintPick = { kind: sw.kind, color: sw.color };
+    for (const o of swatches) { o.el.classList.toggle('on', o === sw); o.el.setAttribute('aria-pressed', String(o === sw)); }
+    fieldLabel.textContent = kindName(sw.kind) + ' color';
+    UI.syncProps();
+  };
+  const row = (kind, colors) => {
+    const wrap = el('div', { class: 'recolor', role: 'group', 'aria-label': kindName(kind) + ' colors' });
+    for (const c of colors) {
+      const sw = { kind, color: c };
+      sw.el = el('button', { type: 'button', class: 'recolor-swatch' + (kind === 'stroke' ? ' is-outline' : ''), style: { '--c': c }, title: c.toUpperCase(), 'aria-label': `${kindName(kind)} color ${c.toUpperCase()}`, 'aria-pressed': 'false', onclick: () => choose(sw) });
+      sw.el.addEventListener('dblclick', () => { choose(sw); field.querySelector('input[type=color]')?.click(); });
+      swatches.push(sw);
+      wrap.append(sw.el);
+    }
+    return wrap;
+  };
+  const head = (t, n) => el('div', { class: 'ctl-top' }, el('label', {}, t), n ? el('span', { class: 'opt-val' }, String(n)) : null);
+  const kids = [];
+  if (pal.fills.length) kids.push(el('div', { class: 'ctl' }, head('Fill', pal.fills.length), row('fill', pal.fills)));
+  if (pal.strokes.length) kids.push(el('div', { class: 'ctl' }, head('Outline', pal.strokes.length), row('stroke', pal.strokes)));
+  else if (vecs.length) kids.push(el('div', { class: 'ctl' }, head('Outline'), el('p', { class: 'help' }, 'No outlines yet. Drag Outline width to add them.')));
+  if (swatches.length) {
+    kids.push(field, el('p', { class: 'help' }, 'Click a color, then change it. Every part painted that color changes with it.'));
+    const was = UI.paintPick;
+    choose(swatches.find((o) => was && o.kind === was.kind && o.color === String(was.color).toLowerCase()) || swatches[0]);
+  }
+  if (vecs.length) kids.push(outlineWidthSlider(vecs));
+  if (fillToggle && vecs.length === 1) {
+    const L = vecs[0];
+    kids.push(segmented({ label: 'Fill', options: [['on', 'Filled'], ['off', 'No fill']], get: () => (L.paths.some(pathHasFill) ? 'on' : 'off'), set: (v) => { setVectorFillOff(L, v === 'off'); UI.refreshProps(true); }, commitLabel: 'Fill' }));
+  }
+  if (pal.fills.length) {
+    kids.push(textButton('Recolor with Brand Kit', () => {
+      const kit = brandKit().colors;
+      if (!kit.length) return;
+      // every color's places first, so one change never catches another
+      const plan = pal.fills.map((c, i) => [paintTargets(Ls, 'fill', c), kit[i % kit.length]]);
+      for (const [ts, v] of plan) for (const t of ts) t(v);
+      commit('Recolor'); UI.refreshProps(true); requestRender();
+    }, 'btn-small', 'brand'));
+  }
+  return section('Colors', ...kids);
+}
+/* how thick the outlines are: ones there already keep their proportions; with none, every shape gets one */
+function outlineWidthSlider(vecs) {
+  const scOf = (L) => Math.sqrt((L.w / L.vw) * (L.h / L.vh)) || 1;
+  const stroked = [];
+  for (const L of vecs) for (const p of L.paths) if (!p.hidden && p.stroke && !p.seam && p.strokeWidth > 0) stroked.push({ L, p, w: p.strokeWidth * scOf(L) });
+  const ref = stroked.reduce((m, o) => Math.max(m, o.w), 0);
+  let added = false;
+  const ctl = slider({
+    label: 'Outline width', min: 0, max: 40, hardMax: 1000, suffix: 'px', commitLabel: 'Outline',
+    get: () => {
+      if (stroked.length) return stroked.reduce((m, o) => Math.max(m, o.p.strokeWidth * scOf(o.L)), 0);
+      for (const L of vecs) { const p = L.paths.find((q) => q.stroke && !q.seam && q.strokeWidth > 0); if (p) return p.strokeWidth * scOf(L); }
+      return 0;
+    },
+    set: (v) => {
+      if (stroked.length && ref > 0) { for (const o of stroked) { o.p.strokeWidth = (o.w * v) / ref / scOf(o.L); touchPath(o.p); } return; }
+      for (const L of vecs) {
+        const sc = scOf(L);
+        for (const p of L.paths) {
+          if (p.hidden) continue;
+          if (!p.stroke || p.seam) p.stroke = p.fill?.type === 'solid' ? p.fill.color : '#14173a';
+          p.seam = false; p.strokeWidth = v / sc; touchPath(p);
+        }
+      }
+      added = v > 0;
+    },
+  });
+  // outlines just added: show their colors
+  for (const i of ctl.querySelectorAll('input')) i.addEventListener('change', () => { if (added) { added = false; setTimeout(() => UI.refreshProps(true), 0); } });
+  return ctl;
 }
 function buildBlendSection(box, L, title = 'Blend') {
   box.append(section(title,

@@ -1,6 +1,11 @@
-- New Best resolution for PNG, JPG, WebP and Photoshop exports: 300 ppi, or the design's own when higher
-- Designs from Illustrator, InDesign or PDFs export at 300 ppi instead of 72
-- PNGs are marked sRGB so colors match everywhere; solid PNGs are plain RGB (smaller, no transparency flags at print shops)
-- Original and any ppi are still there, and your last choice is remembered
+- SVGs come in as vectors you can recolor, not as a picture
+- Colors lists every Fill color and every Outline color separately. Click one and change it with the picker, a hex code or a Brand Kit color
+- Outline width, Fill on/off and Recolor with Brand Kit work on SVGs too
+- Gradients, see-through parts, dashed lines, reused symbols and the file's own styles are kept. Text comes in as real text
+- Blurs, shadows, masks and other effects come in as pictures in place, so the SVG looks the same
+- Small icons become a useful size and stay sharp
+- SVG code copied from Figma or Illustrator can be pasted with Cmd+V
+- Uploads keeps SVGs with a sharp thumbnail and places them as vectors again
+- Nothing in an SVG file can run or load anything from the internet
 
 Download: https://mjdesigns-dev.github.io/oholio-design/

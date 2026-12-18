@@ -506,6 +506,75 @@ function recolorVector(L, from, to) {
     if (p.stroke === from && !p.seam) p.stroke = to;
   }
 }
+/* The colors the selected layers are painted with, split into fills and outlines, most used first.
+   Fills count gradient colors too, and text color; outlines are the strokes that show. */
+const HEX6 = /^#[0-9a-f]{6}$/i;
+function paintPalette(Ls) {
+  const fills = new Map(), strokes = new Map();
+  const add = (m, c) => { if (typeof c !== 'string' || !HEX6.test(c)) return; c = c.toLowerCase(); m.set(c, (m.get(c) || 0) + 1); };
+  const addFill = (f) => {
+    if (!f || f.type === 'none') return;
+    if (f.type === 'solid') add(fills, f.color);
+    else if (Array.isArray(f.stops) && f.stops.length >= 2) for (const st of f.stops) add(fills, st.color);
+    else { add(fills, f.color); add(fills, f.color2); }
+  };
+  for (const L of Ls) {
+    if (!L || L.locked) continue;
+    if (L.type === 'vector') {
+      for (const p of L.paths) {
+        if (p.hidden) continue;
+        if (!p.noFill) addFill(p.fill);
+        if (p.stroke && !p.seam && p.strokeWidth > 0) add(strokes, p.stroke);
+      }
+    } else if (L.type === 'shape') { addFill(L.fill); if (L.stroke && L.strokeWidth > 0) add(strokes, L.stroke); }
+    else if (L.type === 'text') add(fills, L.color);
+  }
+  const order = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  return { fills: order(fills), strokes: order(strokes) };
+}
+/* the places painted one color: every fill (kind 'fill') or every outline (kind 'stroke') of it, as setters,
+   so a color can be changed again and again without catching other areas it passes on the way */
+function paintTargets(Ls, kind, color) {
+  const was = String(color).toLowerCase();
+  const same = (c) => typeof c === 'string' && c.toLowerCase() === was;
+  const out = [];
+  const fillTargets = (f, also = null) => {
+    if (!f || f.type === 'none') return;
+    if (f.type === 'solid') { if (same(f.color)) out.push((v) => { f.color = v; f.color2 = v; if (also) also(v); }); return; }
+    if (Array.isArray(f.stops) && f.stops.length >= 2) for (const st of f.stops) if (same(st.color)) out.push((v) => { st.color = v; });
+    if (same(f.color)) out.push((v) => { f.color = v; });
+    if (same(f.color2)) out.push((v) => { f.color2 = v; });
+  };
+  for (const L of Ls) {
+    if (!L || L.locked) continue;
+    if (L.type === 'vector') {
+      for (const p of L.paths) {
+        if (p.hidden) continue;
+        if (kind === 'fill') { if (!p.noFill) fillTargets(p.fill, p.seam ? (v) => { p.stroke = v; } : null); }
+        else if (p.stroke && !p.seam && p.strokeWidth > 0 && same(p.stroke)) out.push((v) => { p.stroke = v; });
+      }
+    } else if (L.type === 'shape') {
+      if (kind === 'fill') fillTargets(L.fill);
+      else if (L.stroke && L.strokeWidth > 0 && same(L.stroke)) out.push((v) => { L.stroke = v; });
+    } else if (L.type === 'text' && kind === 'fill' && same(L.color)) out.push((v) => { L.color = v; });
+  }
+  return out;
+}
+function recolorPaint(Ls, kind, from, to) { for (const set of paintTargets(Ls, kind, from)) set(to); }
+/* outlines on the shapes of the selected vector layers that have none (each in its own fill color, or one color) */
+function addOutlines(Ls, color = null, width = 2) {
+  for (const L of Ls) {
+    if (!L || L.locked || L.type !== 'vector') continue;
+    const sc = Math.sqrt((L.w / L.vw) * (L.h / L.vh)) || 1;
+    for (const p of L.paths) {
+      if (p.hidden || (p.stroke && !p.seam && p.strokeWidth > 0)) continue;
+      p.stroke = color || (p.fill && p.fill.type === 'solid' ? p.fill.color : '#14173a');
+      p.strokeWidth = width / sc; p.seam = false; p.join = p.join || 'round';
+      touchPath(p);
+    }
+  }
+}
+
 function splitVectorColors(L) {
   if (L.paths.length < 2) { toast('This vector has a single color already.'); return; }
   const gid = uid('g');
@@ -993,9 +1062,12 @@ function ensureVisibleStroke(target, sizeHint, colorHint) {
   target.strokeWidth = Math.max(2, Math.round(sizeHint * 0.015 * 10) / 10);
   return true;
 }
+const pathHasFill = (p) => !p.noFill && !!p.fill && p.fill.type !== 'none';
 function setVectorFillOff(L, off) {
   const sc = Math.sqrt((L.w / L.vw) * (L.h / L.vh)) || 1;
   for (const p of L.paths) {
+    // turned on for a shape that never had a fill (an outline icon): a light tint of its outline color
+    if (!off && (!p.fill || p.fill.type === 'none')) { const c = mixHex(p.stroke && HEX6.test(p.stroke) ? p.stroke : '#14173a', '#ffffff', 0.75); p.fill = { type: 'solid', color: c, color2: c, angle: 90 }; }
     p.noFill = !!off;
     if (off && (!p.stroke || !(p.strokeWidth > 0) || p.seam)) { p.stroke = p.fill?.color || p.stroke || '#14173a'; p.strokeWidth = 2 / sc; p.seam = false; }
     touchPath(p);

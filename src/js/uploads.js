@@ -57,8 +57,11 @@ const Uploads = {
     const it = this.items.find((x) => x.id === id);
     if (!this.native()) throw new Error('That upload is no longer here.');
     const r = await window.oholiNative.uploads({ op: 'read', id });
-    const c = await blobToCanvas(new Blob([r.data], { type: r.type }));
-    c.__hasAlpha = hasTransparency(c);
+    let c = null;
+    // an SVG: drawn big enough to stay sharp, and kept as a drawing so it's placed as vectors
+    if (r.type === 'image/svg+xml') { try { c = await svgRaster(new TextDecoder().decode(r.data)); } catch (_) { c = null; } }
+    if (!c) c = await blobToCanvas(new Blob([r.data], { type: r.type }));
+    c.__hasAlpha = c.__hasAlpha ?? hasTransparency(c);
     this.remember(id, c);
     if (it && !it.w) { it.w = c.width; it.h = c.height; }
     return c;
@@ -80,6 +83,12 @@ const Uploads = {
     try { c = await this.canvas(id); }
     catch (err) { toast(err.message || String(err), 'error', 5200); return; }
     const name = it?.name || 'Photo';
+    // an SVG is placed as vectors you can recolor, unless it's going into a frame
+    if (c.__svg) {
+      const sel = selectedLayer();
+      const intoFrame = at ? frameAt(at) : sel && sel.type === 'image' && sel.placeholder && !sel.locked;
+      if (!intoFrame) { const r = await svgParse(c.__svg, name); if (r) { placeSVGLayers(r, name, at); return; } }
+    }
     if (at) placeUpload({ canvas: c, name }, at);
     else IO.addImageLayer(c, name);
   },

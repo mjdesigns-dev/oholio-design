@@ -91,11 +91,19 @@ const IO = {
       return;
     }
     if (/\.(eps|ps)$/.test(lower)) { toast(`“${name}” is an EPS file, which can’t be opened here. In Illustrator, save it as a PDF, or as an .ai file with “Create PDF Compatible File” ticked.`, 'error', 9000); return; }
-    let c;
+    let c = null;
     const typed = blob.type ? blob : new Blob([blob], { type: mimeFromName(lower) });
-    try { c = await blobToCanvas(typed); }
-    catch (_) { toast(`Couldn’t open “${name}”. Try a PNG, JPG, WebP or SVG image.`, 'error'); return; }
-    c.__hasAlpha = hasTransparency(c);
+    // SVG drawings come in as vectors, so their fills and outlines can be recolored (see svgimport.js)
+    if (looksLikeSVG(lower, typed)) {
+      const out = await IO.handleSVG(typed, name, path, at);
+      if (out === true) return;
+      c = out;   // one that can't be read as vectors comes in as a picture, drawn big enough to stay sharp
+    }
+    if (!c) {
+      try { c = await blobToCanvas(typed); }
+      catch (_) { toast(`Couldn’t open “${name}”. Try a PNG, JPG, WebP or SVG image.`, 'error'); return; }
+    }
+    c.__hasAlpha = c.__hasAlpha ?? hasTransparency(c);
     const base = (name || 'Photo').replace(/\.[a-z0-9]+$/i, '');
     // every upload is kept in Uploads for all your designs
     Uploads.add(c, base, typed);
@@ -116,6 +124,31 @@ const IO = {
     const frame = target || (!at && sel && sel.type === 'image' && sel.placeholder ? sel : null);
     if (frame && !frame.locked) { fillFrameWith(frame, c, base); setSelection([frame.id], { expand: false }); commit('Fill frame'); UI.selectionChanged(); return; }
     IO.addImageLayer(c, base, at);
+  },
+
+  /* an SVG: its shapes become vector layers (fills and outlines you can recolor), its text real text.
+     Dropped onto a frame, or with an empty frame selected, it fills the frame as a picture instead.
+     true when done; otherwise the picture to use (or null), for it to come in as a picture as before */
+  async handleSVG(typed, name, path = null, at = null) {
+    let text;
+    try { text = await typed.text(); } catch (_) { return null; }
+    const base = (name || 'SVG').replace(/\.svg$/i, '') || 'SVG';
+    const big = typed.size > 400 * 1024;
+    if (big) busy(true, `Opening “${base}”…`);
+    let c = null, r = null;
+    try {
+      try { c = await svgRaster(text); } catch (_) { /* a drawing no browser can show */ }
+      const opening = !App.doc || UI.homeOpen();
+      const sel = opening ? null : selectedLayer();
+      const frame = opening ? null : at ? pickLayer(at, (l) => l.type === 'image' && !!l.frame && !l.locked) : sel && sel.type === 'image' && sel.placeholder && !sel.locked ? sel : null;
+      if (frame) return c;
+      r = await svgParse(text, base);
+      if (!r) return c;
+      if (c) Uploads.add(c, base, typed);   // kept in Uploads like every upload
+      if (opening) await openSVGDesign(r, base + '.svg', path);
+      else placeSVGLayers(r, base, at);
+      return true;
+    } finally { if (big) busy(false); }
   },
 
   /* a big project file, read in parts */
@@ -499,6 +532,8 @@ function initIO() {
     if (!App.doc) return;
     e.preventDefault();
     if (text && text.startsWith(CLIP_MARK) && LayerClipboard) Actions.pasteLayers();
+    // SVG code (Figma's or Illustrator's "Copy as SVG"): the drawing, as vectors
+    else if (looksLikeSVGText(text)) await IO.handleBlob(new Blob([text.trim()], { type: 'image/svg+xml' }), 'Pasted SVG.svg');
     else if (text && text.trim()) {
       const L = makeTextLayer({ text: text.trim().slice(0, 2000), size: Math.round(abMin() * 0.05), font: brandKit().body, weight: 400, color: '#14173a' });
       addLayer(L, { index: App.layers.length }); commit('Paste text'); UI.selectionChanged();
